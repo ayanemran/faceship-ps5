@@ -1,7 +1,7 @@
 //! The page and its few requests. Only the page this program opened has the key, so no other site
 //! can start anything, and it answers this PC only.
 
-use crate::{build::Builder, update, windows};
+use crate::{build::Builder, system, update};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -69,10 +69,11 @@ fn one(s: TcpStream, key: &str, builder: &Arc<Builder>, heard: &Mutex<Instant>) 
     let result = match path.as_str() {
         "/state" => Ok(builder.state()),
         "/begin" => Ok(builder.begin()),
-        "/pick" => windows::pick(&text("what")).map(|p| json!({"path": p})),
+        "/pick" => system::pick(&text("what")).map(|p| json!({"path": p})),
         // (No internet, or GitHub busy: nothing is said, and the build may still work.)
         "/newer" => Ok(json!({"version": update::newer().ok().flatten().map(|n| n.version)})),
         "/update" => builder.update().map(|()| json!({"closing": true})),
+        "/browse" => browse(&text("at"), ask["folders"].as_bool().unwrap_or(false)),
         "/build" => builder.start(&ask).map(|()| builder.state()),
         "/stop" => {
             builder.stop();
@@ -92,6 +93,27 @@ fn one(s: TcpStream, key: &str, builder: &Arc<Builder>, heard: &Mutex<Instant>) 
         std::process::exit(0);
     }
     answered
+}
+
+/// A folder's contents, for the page's own window for choosing (where the desktop has none).
+fn browse(at: &str, folders_only: bool) -> Result<Value, String> {
+    let first = std::env::home_dir().unwrap_or_else(|| "/".into());
+    let mut folder = if at.is_empty() { first.clone() } else { std::path::PathBuf::from(at) };
+    if !folder.is_dir() {
+        folder = folder.parent().filter(|p| p.is_dir()).map_or(first.clone(), Into::into);
+    }
+    let mut entries: Vec<(bool, String, String)> = Vec::new();
+    for e in std::fs::read_dir(&folder).map_err(|e| format!("{} cannot be opened: {e}", folder.display()))?.flatten() {
+        let (name, path) = (e.file_name().to_string_lossy().into_owned(), e.path());
+        let disc = path.extension().is_some_and(|x| x.eq_ignore_ascii_case("rvz") || x.eq_ignore_ascii_case("wia"));
+        if !name.starts_with('.') && (path.is_dir() || disc && !folders_only) {
+            entries.push((!path.is_dir(), name, path.to_string_lossy().into_owned()));
+        }
+    }
+    entries.sort_by_key(|e| (e.0, e.1.to_lowercase()));
+    let entries: Vec<Value> = entries.iter().map(|(file, name, path)| json!({"name": name, "path": path, "folder": !file})).collect();
+    let drives: Vec<_> = [first, "/run/media".into(), "/media".into(), "/mnt".into(), "/".into()].into_iter().filter(|p| p.is_dir()).collect();
+    Ok(json!({"at": folder, "up": folder.parent().unwrap_or(&folder), "drives": drives, "entries": entries}))
 }
 
 fn answer(mut s: TcpStream, code: u16, kind: &str, body: &[u8]) -> std::io::Result<()> {

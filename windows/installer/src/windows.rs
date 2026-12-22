@@ -31,6 +31,18 @@ unsafe extern "system" {
     fn BCryptGenRandom(algorithm: *mut c_void, out: *mut u8, length: u32, flags: u32) -> i32;
 }
 
+/// What this program is called on the project's page.
+pub const NAME: &str = "FaceShip-PS5-Installer.exe";
+
+pub fn home() -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("FaceShip-PS5"))
+}
+
+/// The file the player opened.
+pub fn program() -> std::io::Result<PathBuf> {
+    std::env::current_exe()
+}
+
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
@@ -66,7 +78,24 @@ pub fn only_one(lock: &Path) -> Option<File> {
     File::options().write(true).create(true).truncate(false).share_mode(0).open(lock).ok()
 }
 
-pub fn system(program: &str) -> PathBuf {
+/// Where the build may look for the system's own programs.
+pub fn programs() -> Vec<PathBuf> {
+    vec![system("")]
+}
+
+/// A page or file from the internet: what it says, or, with `to`, put in that file.
+pub fn fetch(url: &str, to: Option<&Path>) -> Result<Vec<u8>, String> {
+    let mut c = quiet(system("curl.exe"));
+    c.args(["-fsSL", "--connect-timeout", "10"]);
+    match to {
+        Some(to) => c.args(["--retry", "3", "-o"]).arg(to),
+        None => c.args(["--max-time", "20"]),
+    };
+    let out = c.arg(url).output().map_err(|e| e.to_string())?;
+    if out.status.success() { Ok(out.stdout) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
+}
+
+fn system(program: &str) -> PathBuf {
     PathBuf::from(std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into())).join("System32").join(program)
 }
 
@@ -96,7 +125,7 @@ pub fn show(url: &str, home: &Path) {
 }
 
 /// Windows' own window for choosing a file or folder: the path, or nothing if it was closed.
-pub fn pick(what: &str) -> Result<String, String> {
+pub fn pick(what: &str) -> Result<Option<String>, String> {
     let file = "$d = New-Object System.Windows.Forms.OpenFileDialog -Property @{Title = 'Your disc image of Super Mario Galaxy 2'; Filter = 'Disc image (*.rvz;*.wia)|*.rvz;*.wia'}";
     let folder = |text: &str| format!("$d = New-Object System.Windows.Forms.FolderBrowserDialog -Property @{{Description = '{text}'; ShowNewFolderButton = $false}}");
     let (make, path) = match what {
@@ -112,5 +141,5 @@ pub fn pick(what: &str) -> Result<String, String> {
     );
     let out = quiet(system("WindowsPowerShell\\v1.0\\powershell.exe")).args(["-NoProfile", "-STA", "-Command", &script]).output();
     let out = out.map_err(|e| format!("Windows' file window did not open ({e}). Type the path instead."))?;
-    Ok(String::from_utf8_lossy(&out.stdout).trim_start_matches('\u{feff}').trim().to_string())
+    Ok(Some(String::from_utf8_lossy(&out.stdout).trim_start_matches('\u{feff}').trim().to_string()))
 }

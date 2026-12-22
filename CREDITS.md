@@ -14,16 +14,18 @@ This port only connects other people's work to the PS5. Thank you to:
 | [AMD FidelityFX](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) | FSR 3.1, as FaceShip's own shader passes | MIT |
 | [ISPC Texture Compressor](https://github.com/GameTechDev/ISPCTextureCompressor), Intel | Compresses the HD textures | MIT |
 | zlib, bzip2, XZ Utils (liblzma) | Compression | zlib, bzip2, 0BSD |
+| [AppImage runtime](https://github.com/AppImage/type2-runtime), with musl, libfuse and squashfuse | Opens the Linux installer | MIT, LGPL-2.1 (libfuse) and BSD |
+| GNU C library and GCC start files | Link the Linux build's own helpers | LGPL-2.1 with exception, GPL-3.0 with exception |
 | [Rust](https://www.rust-lang.org) and its crates | The language, and libraries | MIT or Apache-2.0, mostly |
 
 The PS5 port was written with Claude Code.
 
 ## The source of the installer's parts
-`FaceShip-PS5-Installer.exe` holds FaceShip's source with this kit's patch, and programs built from open source:
+`FaceShip-PS5-Installer.exe` and `FaceShip-PS5-Installer.AppImage` hold FaceShip's source with this kit's patch, and programs built from open source:
 - FaceShip, commit `3aef36597dd2618f7b76915c980397f8a84993f1`, with `patches/faceship-0001-ps5.patch`
 - PS5_Vulkan, commit `7f492b4c6f67a4e8c8c67a4272cfeef22abea9cc`, with `patches/ps5-vulkan`
 - PS5_Mesa, commit `1ba9874f478657ccf6da72ce55f0260164cc0bd0`, with `patches/ps5-mesa`
 - PS5_PayloadSDK, at the commit PS5_Vulkan's `tools/setup-native-dependencies.sh` names
 
-`driver.sh`, `title.sh` and `windows/make-exe.sh` build them again. The licence texts are in the installer's folder,
+`driver.sh`, `title.sh`, `windows/make-exe.sh` and `linux/make-app.sh` build them again. The licence texts are in the installer's folder,
 `kit\licenses`, once it has run. Nothing in it comes from Nintendo or Sony, nor from anyone's disc.

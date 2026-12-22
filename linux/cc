@@ -1,0 +1,31 @@
+#!/bin/sh
+# Stands in for a C compiler when Rust links the few programs a build runs on this PC itself, so that none
+# has to be installed (a Steam Deck has none). Links with Rust's own linker, the small start files beside
+# this, and the PC's own C library. It links only: it compiles nothing.
+kit=$(dirname "$(readlink -f "$0")"); rust=$kit/../rust; crt=$kit/crt
+find_lib() {
+  for d in /lib/x86_64-linux-gnu /usr/lib/x86_64-linux-gnu /lib64 /usr/lib64 /usr/lib /lib; do
+    [ -e "$d/$1" ] && { echo "$d/$1"; return; }
+  done
+  echo "This Linux has no $1 where it was looked for." >&2; exit 1
+}
+c=$(find_lib libc.so.6) || exit 1
+start=$crt/Scrt1.o; kind=-pie
+for a do
+  shift
+  case $a in
+    -shared) start=; kind=-shared ;;
+    -m64|-pie|-no-pie|-static-pie|-nodefaultlibs|-nostartfiles|-fuse-ld=*|-B*) ;;
+    -lc) set -- "$@" "$c" "$crt/libc_nonshared.a" ;;
+    -lgcc_s) lib=$(find_lib libgcc_s.so.1) || exit 1; set -- "$@" "$lib" ;;
+    -lm) lib=$(find_lib libm.so.6) || exit 1; set -- "$@" "$lib" ;;
+    -lpthread|-ldl|-lrt|-lutil|-lgcc) ;; # parts of the C library since 2.34, or of Rust's own
+    -Wl,*) rest=${a#-Wl,}
+      while :; do
+        case $rest in *,*) set -- "$@" "${rest%%,*}"; rest=${rest#*,} ;; *) set -- "$@" "$rest"; break ;; esac
+      done ;;
+    *) set -- "$@" "$a" ;;
+  esac
+done
+exec "$rust/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld" -flavor gnu -m elf_x86_64 $kind --eh-frame-hdr --hash-style=gnu \
+  -dynamic-linker /lib64/ld-linux-x86-64.so.2 ${start:+"$start"} "$crt/crti.o" "$crt/crtbeginS.o" "$@" "$crt/crtendS.o" "$crt/crtn.o"

@@ -1,7 +1,7 @@
 //! The build, step by step. What is done already is not done again, so pressing Build a second time
 //! carries on where it stopped.
 
-use crate::{ftp, windows};
+use crate::{ftp, system};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -15,10 +15,19 @@ use std::time::Instant;
 static PACK: &[u8] = include_bytes!(env!("FACESHIP_PACK"));
 const PACK_SHA256: &str = env!("FACESHIP_PACK_SHA256");
 
-/// Rust for Windows, with its own linker, from Rust's own site: no other compiler is needed.
+/// Rust with its own linker, from Rust's own site: no other compiler is needed. (On Linux the kit's `cc`
+/// stands between the two: see linux/cc.)
 const RUST: &str = "1.97.0";
+#[cfg(windows)]
 const RUST_PARTS: [(&str, &str); 5] = include!("rust-parts.in");
+#[cfg(unix)]
+const RUST_PARTS: [(&str, &str); 4] = include!("rust-parts-linux.in");
+#[cfg(windows)]
+const HOST: &str = "x86_64-pc-windows-gnu";
+#[cfg(unix)]
+const HOST: &str = "x86_64-unknown-linux-gnu";
 const TARGET: &str = "x86_64-unknown-freebsd";
+const EXE: &str = std::env::consts::EXE_SUFFIX;
 type Done<T> = Result<T, String>;
 
 const STOPPED: &str = "Stopped. Press Build to carry on from here.";
@@ -126,7 +135,7 @@ impl Builder {
 
     pub fn begin(&self) -> Value {
         let s = self.saved();
-        let mut out = json!({"can_make": true, "windows": true, "version": crate::update::VERSION, "updated": self.updated});
+        let mut out = json!({"can_make": true, "app": true, "version": crate::update::VERSION, "updated": self.updated});
         for k in ["source", "image", "faceship", "hd", "pack", "console"] {
             out[k] = json!(s[k].as_str().unwrap_or(""));
         }
@@ -155,7 +164,7 @@ impl Builder {
             n.child
         };
         if let Some(id) = child {
-            windows::stop(id);
+            system::stop(id);
         }
     }
 
@@ -210,7 +219,7 @@ impl Builder {
             (f, false)
         };
         let finished = |f: &Path| f.join("pack.toml").is_file();
-        let mine = self.home.join("hd\\pack");
+        let mine = self.home.join("hd/pack");
         let hd = match hd {
             "yes" => {
                 let f = game.with_file_name("hd").join("pack");
@@ -221,8 +230,8 @@ impl Builder {
             }
             "have" => {
                 let f = Path::new(pack);
-                let found = [f.to_path_buf(), f.join("pack"), f.join("hd\\pack")].into_iter().find(|f| !pack.is_empty() && finished(f));
-                Some(found.ok_or("That is not a finished HD texture pack: it should be the folder hd\\pack of FaceShip on your PC, with pack.toml in it.")?)
+                let found = [f.to_path_buf(), f.join("pack"), f.join("hd/pack")].into_iter().find(|f| !pack.is_empty() && finished(f));
+                Some(found.ok_or("That is not a finished HD texture pack: it should be the folder hd/pack of FaceShip on your PC, with pack.toml in it.")?)
             }
             "make" => Some(mine.clone()),
             _ => None,
@@ -235,8 +244,8 @@ impl Builder {
         }
         let make_hd = hd.as_ref() == Some(&mine);
         let need = if self.home.join("target").is_dir() { 2 } else { 6 } + if make_hd && !finished(&mine) { 6 } else { 0 };
-        if windows::free_gb(&self.home) < need {
-            return Err(format!("The build needs about {need} GB of free space on the drive Windows is on."));
+        if system::free_gb(&self.home) < need {
+            return Err(format!("The build needs about {need} GB of free space on the drive your own folder is on."));
         }
         Ok(Plan { game, ready, hd, make_hd, console: console.into() })
     }
@@ -271,7 +280,7 @@ impl Builder {
     fn run(&self, program: &Path, args: &[&str], folder: &Path, env: &[(&str, String)]) -> Done<()> {
         self.say(format!("> {} {}", program.file_name().unwrap_or_default().to_string_lossy(), args.join(" ")));
         let (read, write) = std::io::pipe().map_err(|e| e.to_string())?;
-        let mut command = windows::quiet(program);
+        let mut command = system::quiet(program);
         command.args(args).current_dir(folder).envs(env.iter().map(|(k, v)| (*k, v)));
         // Another Rust on this PC, and its settings, are left out of it.
         for k in ["RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "CARGO_BUILD_TARGET", "CARGO_BUILD_RUSTFLAGS", "RUSTUP_TOOLCHAIN"] {
@@ -284,7 +293,7 @@ impl Builder {
         drop(command);
         self.now.lock().unwrap().child = Some(child.id());
         if self.stopping() {
-            windows::stop(child.id());
+            system::stop(child.id());
         }
         let mut last = String::new();
         let mut from = BufReader::new(read);
@@ -329,8 +338,8 @@ impl Builder {
                 let good = |f: &Path| fs::read(f).is_ok_and(|b| hex(&Sha256::digest(&b)) == sha256);
                 if !good(&file) {
                     let url = format!("https://static.rust-lang.org/dist/{name}");
-                    self.run(&windows::system("curl.exe"), &["-fL", "--no-progress-meter", "--retry", "3", "-o", &file.to_string_lossy(), &url], &downloads, &[])
-                        .map_err(|e| if e == STOPPED { e } else { format!("Rust could not be downloaded. Check the internet connection. ({e})") })?;
+                    self.say(format!("Downloading {url}"));
+                    system::fetch(&url, Some(&file)).map_err(|e| format!("Rust could not be downloaded. Check the internet connection. ({e})"))?;
                     if !good(&file) {
                         return Err("A download did not arrive whole. Press Build to try again.".into());
                     }
@@ -373,7 +382,7 @@ impl Builder {
             return Ok(());
         }
         self.save(&[("disc", Value::Null)])?;
-        let sb4 = self.home.join("kit/sb4.exe");
+        let sb4 = self.home.join(format!("kit/sb4{EXE}"));
         if !plan.ready {
             // Read whole into a new folder, so files of another version of the game never mix with it.
             let new = self.home.join("extracted.new");
@@ -408,9 +417,14 @@ impl Builder {
         let lib = json!([format!("native={}", text(kit.join("lib")))]);
         let config = [("bzip2", "bz2"), ("lzma", "lzma")].map(|(links, name)| format!("[target.{TARGET}.{links}]\nrustc-link-lib = [\"static={name}\"]\nrustc-link-search = {lib}\n"));
         let file = cargo_home.join("config.toml");
-        fs::write(&file, config.concat()).map_err(at(&file))?;
-        let jobs = std::thread::available_parallelism().map_or(4, |n| n.get() as u64).min(windows::memory_gb()).clamp(1, 16);
-        let path = format!("{};{}", text(rust.join("bin")), text(windows::system("")));
+        let mut config = config.concat();
+        if cfg!(unix) {
+            config += &format!("[target.{HOST}]\nlinker = {}\n", json!(text(kit.join("cc"))));
+        }
+        fs::write(&file, config).map_err(at(&file))?;
+        let jobs = std::thread::available_parallelism().map_or(4, |n| n.get() as u64).min(system::memory_gb()).clamp(1, 16);
+        let path = std::env::join_paths([rust.join("bin")].into_iter().chain(system::programs())).map_err(|e| e.to_string())?;
+        let path = path.to_string_lossy().into_owned();
         let env = [
             ("PATH", path),
             ("CARGO_HOME", text(cargo_home)),
@@ -422,15 +436,17 @@ impl Builder {
             ("RUSTFLAGS", "-C target-cpu=znver2 -C relocation-model=pic -Z tls-model=emulated --cfg ps5 --check-cfg=cfg(ps5)".into()),
         ];
         let args = ["build", "--release", "--ignore-rust-version", "-Z", "build-std=std,panic_unwind", "--target", TARGET, "-p", "sb4-game-ps5"];
-        self.run(&rust.join("bin/cargo.exe"), &args, &self.home.join("src/game"), &env)?;
+        self.run(&rust.join(format!("bin/cargo{EXE}")), &args, &self.home.join("src/game"), &env)?;
 
-        let (link, out, bin) = (kit.join("link"), kit.join("out"), rust.join("lib/rustlib/x86_64-pc-windows-gnu/bin"));
+        let (link, out, bin) = (kit.join("link"), kit.join("out"), rust.join("lib/rustlib").join(HOST).join("bin"));
         remove(&out)?;
         fs::create_dir_all(&out).map_err(at(&out))?;
+        // (On Linux these two do not find Rust's libraries by themselves. Windows has no such variable.)
+        let libraries = [("LD_LIBRARY_PATH", text(rust.join("lib")))];
         let made = text(self.home.join("target").join(TARGET).join("release/libfaceship.a"));
-        self.run(&bin.join("rust-objcopy.exe"), &["--redefine-syms=rust.syms", &made, "../out/rust.a"], &link, &[])?;
-        self.run(&bin.join("rust-lld.exe"), &["-flavor", "gnu", "@link.rsp"], &link, &[])?;
-        let tool = kit.join("ps5-native-tool.exe");
+        self.run(&bin.join(format!("rust-objcopy{EXE}")), &["--redefine-syms=rust.syms", &made, "../out/rust.a"], &link, &libraries)?;
+        self.run(&bin.join(format!("rust-lld{EXE}")), &["-flavor", "gnu", "@link.rsp"], &link, &libraries)?;
+        let tool = kit.join(format!("ps5-native-tool{EXE}"));
         self.run(&tool, &["link", "--in", "../out/pie.elf", "--out", "../out/eboot.elf", "--stub-dir", ".", "--stub", "libSceAgc.so", "--stub", "libSceAgcDriver.so",
             "--module-sdk", "0x02000009", "--companion-sdk", "0x08050001", "--file-name", "eboot.elf"], &link, &[])?;
         self.run(&tool, &["self", "--sign", "--in", "../out/eboot.elf", "--out", "../out/eboot.bin", "--magic", "0x1D3D154F"], &link, &[])?;
@@ -452,7 +468,7 @@ impl Builder {
         let (game, to) = (self.game(plan).to_string_lossy().into_owned(), self.title().join("sce_sys").to_string_lossy().into_owned());
         let pack = plan.hd.as_ref().filter(|p| p.join("pack.toml").is_file()).map(|p| p.to_string_lossy().into_owned());
         let args: Vec<&str> = [Some(&game), Some(&to), pack.as_ref()].into_iter().flatten().map(String::as_str).collect();
-        match self.run(&self.home.join("kit/ps5-art.exe"), &args, &self.home, &[]) {
+        match self.run(&self.home.join(format!("kit/ps5-art{EXE}")), &args, &self.home, &[]) {
             Err(e) if e != STOPPED => self.say("The title keeps its plain icon.".into()),
             other => return other,
         }
@@ -462,7 +478,7 @@ impl Builder {
     fn hd(&self, plan: &Plan) -> Done<()> {
         let (pack, models) = (self.home.join("hd/pack"), self.home.join("hd/models"));
         let args = ["build", &self.game(plan).to_string_lossy(), "--pack", &pack.to_string_lossy(), "--models", &models.to_string_lossy()].map(String::from);
-        self.run(&self.home.join("kit/sb4-hd-pack.exe"), &args.each_ref().map(String::as_str), &self.home, &[])
+        self.run(&self.home.join(format!("kit/sb4-hd-pack{EXE}")), &args.each_ref().map(String::as_str), &self.home, &[])
     }
 
     fn send(&self, plan: &Plan) -> Done<()> {
@@ -505,6 +521,12 @@ fn unpack(from: impl Read, to: &Path, place: impl Fn(&Path) -> Option<PathBuf>) 
             fs::create_dir_all(to.parent().unwrap()).map_err(at(&to))?;
             let mut file = fs::File::create(&to).map_err(at(&to))?;
             std::io::copy(&mut entry, &mut file).map_err(at(&to))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let run = entry.header().mode().is_ok_and(|m| m & 0o111 != 0);
+                fs::set_permissions(&to, fs::Permissions::from_mode(if run { 0o755 } else { 0o644 })).map_err(at(&to))?;
+            }
         }
     }
     Ok(())

@@ -60,6 +60,14 @@ for f in adler32 crc32 deflate inflate inftrees inffast trees zutil compress unc
   "$bin/x86_64-w64-mingw32-clang" -O2 -c "${z[0]}$f.c" -o "$o/$f.o" & done; wait
 "$bin/x86_64-w64-mingw32-clang++" -std=c++20 -O2 -static -s -I "${z[0]}" "$native/native_app_builder.cpp" \
   "$native/self_container.cpp" "$native/elf_object.cpp" "$native/sce_module_writer.cpp" "$o"/*.o -o "$kit/ps5-native-tool.exe"
+# The same tool for Linux, and what linux/cc links with: a few small files of Ubuntu's C library and compiler.
+mkdir -p "$kit/linux/crt" "$kit/linux/licenses" "$o/linux"
+for f in adler32 crc32 deflate inflate inftrees inffast trees zutil compress uncompr; do gcc -O2 -c "${z[0]}$f.c" -o "$o/linux/$f.o" & done; wait
+g++ -std=c++20 -O2 -static -s -I "${z[0]}" "$native/native_app_builder.cpp" "$native/self_container.cpp" "$native/elf_object.cpp" \
+  "$native/sce_module_writer.cpp" "$o"/linux/*.o -o "$kit/linux/ps5-native-tool"
+for f in Scrt1.o crti.o crtn.o libc_nonshared.a crtbeginS.o crtendS.o; do cp "$(gcc -print-file-name=$f)" "$kit/linux/crt/"; done
+cp /usr/share/doc/libc6-dev/copyright "$kit/linux/licenses/glibc.txt"; cp "/usr/share/doc/libgcc-$(gcc -dumpversion)-dev/copyright" "$kit/linux/licenses/gcc-runtime.txt"
+
 lic="$kit/licenses"; mkdir -p "$lic"
 cp "$work/PS5_Mesa/docs/license.rst" "$lic/Mesa.txt"; cp "$work/PS5_Mesa/licenses/MIT" "$lic/Mesa-MIT.txt"
 cp "$work/PS5_Vulkan/NOTICE.md" "$lic/PS5_Vulkan-NOTICE.md"

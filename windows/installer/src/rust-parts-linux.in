@@ -1,0 +1,6 @@
+[
+    ("rustc-1.97.0-x86_64-unknown-linux-gnu.tar.gz", "ca0439140d02e91420f4755cc4681a6444a2dbe8e9a6f685f403946ed3efd995"),
+    ("rust-std-1.97.0-x86_64-unknown-linux-gnu.tar.gz", "26abd06b9c4221811af1baec86dfb6de9535862fc853b85388dcc314c96cea6d"),
+    ("cargo-1.97.0-x86_64-unknown-linux-gnu.tar.gz", "0214406b145a134463149b0dcc8cdd7a0882e181d2ad2cf893723bbd576d4a44"),
+    ("rust-src-1.97.0.tar.gz", "a8dba32958f18b01ce3afb04ca2f6e68e611e2172b3e2525278c0ff5b1ae4543"),
+]

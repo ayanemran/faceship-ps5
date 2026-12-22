@@ -20,13 +20,16 @@ Tested on one PS5 (firmware 13.20) with the USA version:
 ## What you need
 - A **jailbroken PS5** with kstuff-lite, ShadowMountPlus and ftpsrv running. This project does not jailbreak a console, and it
   does not change its firmware or system files.
-- A **Windows PC** with about 5 GB free (more with HD textures) and an internet connection for the first build.
+- A **Windows or Linux PC** (64-bit Intel or AMD) with about 5 GB free (more with HD textures) and an internet connection for the first build.
 - **Your own copy of the game**: an RVZ disc image, or a PC with FaceShip already set up. Dolphin makes an RVZ from other kinds
   of image: right-click the game, Convert File, RVZ.
 
 ## Install
 1. Download `FaceShip-PS5-Installer.exe` from the Releases page and open it. Windows may say the publisher is unknown, because
    the program is not signed: choose More info, then Run anyway.
+   On **Linux**, download `FaceShip-PS5-Installer.AppImage` instead, allow it to run (Properties, Executable, or
+   `chmod +x FaceShip-PS5-Installer.AppImage`) and open it. The page opens in your browser. It needs glibc 2.35 or later, which
+   Ubuntu 22.04, Debian 12, Fedora 36, SteamOS 3.5 and newer ones have.
 2. Choose your copy of the game: **FaceShip is already on this PC** (then pick the folder FaceShip is in), or your disc image.
    Then choose whether you want HD textures. With a graphics card the installer can make them; a fast
    one takes about 50 minutes.
@@ -36,7 +39,7 @@ Tested on one PS5 (firmware 13.20) with the USA version:
 
 Close the game on the PS5 before you build again. Leave the address empty to build only: the finished game is then in
 `%LOCALAPPDATA%\FaceShip-PS5\PPSA96402`, to be copied to `/data/homebrew` on the console. Everything the installer keeps is in
-`%LOCALAPPDATA%\FaceShip-PS5`, which you can delete at any time.
+`%LOCALAPPDATA%\FaceShip-PS5` (on Linux `~/.local/share/faceship-ps5`), which you can delete at any time.
 
 ## Updates
 From version 1.1.0 the installer looks for a newer version when it opens. Press **Update**, then **Build** to send the new game to
@@ -77,7 +80,7 @@ cd ../..
 ./title.sh game
 ```
 
-`./windows/make-exe.sh` then makes the Windows installer.
+`./windows/make-exe.sh` then makes the Windows installer, and `./linux/make-app.sh` the Linux one.
 What was measured on the console is in [CONSOLE-RESULTS.md](CONSOLE-RESULTS.md).
 
 ## Licence and credits

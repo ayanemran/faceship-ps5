@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # follow.sh [rehearse | <a release of FaceShip>] : moves this kit's changes to FaceShip's newest release, if there is a newer one. Changes
-# setup.sh, the patch and VERSION, leaves work/Faceship ready to build, and writes work/notes.md.
+# setup.sh, CREDITS.md, the patch and VERSION, leaves work/Faceship ready to build, and writes work/notes.md.
 # Prints "new=<version>" and "from=<what to run this with to get the same again>" when there is something to build. "rehearse" goes on with the FaceShip there is.
 # Used by .github/workflows/follow.yml; ends with an error, naming the files, if the changes do not fit.
 set -euo pipefail
@@ -24,11 +24,12 @@ if ! g cherry-pick "$mine" >&2; then
 fi
 g diff "$to" HEAD --binary -- . ':!game/Cargo.lock' > "$patch"; g reset -q "$to"
 sed -i "s/^FACESHIP_COMMIT=.*/FACESHIP_COMMIT=$to/" "$here/setup.sh"
+sed -i "s/$now/$to/" "$here/CREDITS.md"
 IFS=. read -r a b c < "$here/VERSION"; new="$a.$b.$((c + 1))"; echo "$new" > "$here/VERSION"
 cat > "$work/notes.md" <<END
 FaceShip for PS5, now with [FaceShip $tag](https://github.com/$from/releases/tag/$tag).
 
-If you have version 1.1.0 or later, open your installer and choose **Update**, then **Build**. Otherwise download \`FaceShip-PS5-Installer.exe\` below. Your saves are kept.
+If you have version 1.1.0 or later, open your installer and choose **Update**, then **Build**. Otherwise download \`FaceShip-PS5-Installer.exe\` (Windows) or \`FaceShip-PS5-Installer.AppImage\` (Linux) below. Your saves are kept.
 
 This version was made automatically. It compiles, links and passes FaceShip's drawing tests, but **nobody has tried it on a PS5 yet**. If something is wrong, please open an issue; the versions before it are on the Releases page.
 END

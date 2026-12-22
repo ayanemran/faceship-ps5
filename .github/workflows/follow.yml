@@ -15,7 +15,7 @@ on:
 permissions: {}
 concurrency: follow
 
-# FaceShip's code runs in build and check, so those may only read.
+# FaceShip's code runs in build, linux and check, so those may only read.
 jobs:
   look:
     runs-on: ubuntu-24.04
@@ -52,11 +52,11 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           FROM: ${{ needs.look.outputs.from }}
         run: ./windows/follow.sh "$FROM" && ./setup.sh source && ./windows/parts.sh get
-      - name: Build the installer
+      - name: Build the Windows installer
         run: FACESHIP_PARTS=1 ./windows/make-exe.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release
+          name: windows
           if-no-files-found: error
           retention-days: 7
           path: |
@@ -64,7 +64,35 @@ jobs:
             work/notes.md
             setup.sh
             VERSION
+            CREDITS.md
             patches/faceship-0001-ps5.patch
+
+  linux:
+    needs: look
+    if: needs.look.outputs.new
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get FaceShip, Rust and the PS5 parts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FROM: ${{ needs.look.outputs.from }}
+        run: ./windows/follow.sh "$FROM" && ./setup.sh source && ./windows/parts.sh get
+      - name: Build the Linux installer
+        run: sudo apt-get install -y squashfs-tools && FACESHIP_PARTS=1 ./linux/make-app.sh
+      - name: Start it on other Linuxes
+        run: ./linux/try.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          if-no-files-found: error
+          retention-days: 7
+          path: work/FaceShip-PS5-Installer.AppImage
 
   check:
     needs: look
@@ -88,7 +116,7 @@ jobs:
         run: cd work/Faceship && cargo +1.97.0 test --ignore-rust-version -p sb4-render --lib
 
   release:
-    needs: [look, build, check]
+    needs: [look, build, linux, check]
     if: ${{ !inputs.rehearse }}
     runs-on: ubuntu-24.04
     permissions:
@@ -97,22 +125,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release
           path: new
       - name: Release it
         env:
           GH_TOKEN: ${{ github.token }}
           NEW: ${{ needs.look.outputs.new }}
         run: |
-          [[ $NEW =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $(<new/VERSION) == "$NEW" ]]
-          cp new/setup.sh setup.sh; cp new/VERSION VERSION; cp new/patches/faceship-0001-ps5.patch patches/
+          [[ $NEW =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $(<new/windows/VERSION) == "$NEW" ]]
+          (cd new/windows && cp setup.sh VERSION CREDITS.md ../..); cp new/windows/patches/faceship-0001-ps5.patch patches/
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -am "Version $NEW, with the newest FaceShip"
           git push origin HEAD:main
-          gh release create "v$NEW" new/work/FaceShip-PS5-Installer.exe --target "$(git rev-parse HEAD)" --title "FaceShip for PS5 $NEW" --notes-file new/work/notes.md
+          gh release create "v$NEW" new/windows/work/FaceShip-PS5-Installer.exe new/linux/FaceShip-PS5-Installer.AppImage --target "$(git rev-parse HEAD)" --title "FaceShip for PS5 $NEW" --notes-file new/windows/work/notes.md
 
   tell:
-    needs: [look, build, check, release]
+    needs: [look, build, linux, check, release]
     if: failure() && !inputs.rehearse
     runs-on: ubuntu-24.04
     permissions:
