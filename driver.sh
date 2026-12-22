@@ -42,9 +42,21 @@ host_tools() {
 }
 use_host_tools() {
   local r="$host/root/usr"
-  export PATH="$host/bin:$llvm/bin:$PATH" PYTHONPATH="$r/lib/python3/dist-packages"
+  export PATH="$host/bin:$llvm/bin:$PATH" PYTHONPATH="$host/meson:$r/lib/python3/dist-packages"
   export PKG_CONFIG_PATH="$r/lib/x86_64-linux-gnu/pkgconfig:$r/lib/pkgconfig:$r/share/pkgconfig"
   export LD_LIBRARY_PATH="$r/lib/x86_64-linux-gnu"
+}
+# The driver's source with this kit's changes, as one commit on the revision PS5_Vulkan asks for:
+# its build takes a commit, not files. The same patch always makes the same commit.
+MESA_COMMIT=1ba9874f478657ccf6da72ce55f0260164cc0bd0
+patch_mesa() {
+  local m="$PS5_MESA_FORK" t; t=$(mktemp -d)
+  GIT_INDEX_FILE="$t/index" git -C "$m" read-tree "$MESA_COMMIT"
+  GIT_INDEX_FILE="$t/index" git -C "$m" apply --cached "$here/patches/ps5-mesa/"*.patch
+  PS5_MESA_REVISION=$(GIT_AUTHOR_NAME=kit GIT_AUTHOR_EMAIL=kit@localhost GIT_AUTHOR_DATE='2026-12-22T00:00:00Z' \
+    GIT_COMMITTER_NAME=kit GIT_COMMITTER_EMAIL=kit@localhost GIT_COMMITTER_DATE='2026-12-22T00:00:00Z' \
+    git -C "$m" commit-tree "$(GIT_INDEX_FILE="$t/index" git -C "$m" write-tree)" -p "$MESA_COMMIT" -m "HDR10 framebuffers")
+  rm -rf "$t"; export PS5_MESA_REVISION
 }
 fetch() { [[ -d $work/$1 ]] || git clone -q ${2:-} "https://github.com/mihawk-99/$1" "$work/$1"; }
 
@@ -57,7 +69,7 @@ case ${1:-} in
     done
     (cd "$vk" && bash tools/setup-native-dependencies.sh)
     host_tools; echo "Ready. Next: ./driver.sh release" ;;
-  release|debug) use_host_tools; cd "$vk"; bash tools/build-radv.sh "$1" ;;
+  release|debug) use_host_tools; patch_mesa; cd "$vk"; bash tools/build-radv.sh "$1" ;;
   title)
     cd "$vk"
     [[ -f runtime/libc.prx ]] || bash tools/rebuild-libc.sh

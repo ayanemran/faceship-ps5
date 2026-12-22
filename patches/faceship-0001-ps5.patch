@@ -27,6 +27,40 @@ index cebeb91..20e4709 100644
  
  struct State {
      /// Host thread allowed to run guest code.
+diff --git a/crates/look/src/hdr.rs b/crates/look/src/hdr.rs
+index a6f6f3b..32c6139 100644
+--- a/crates/look/src/hdr.rs
++++ b/crates/look/src/hdr.rs
+@@ -549,7 +549,28 @@ mod platform {
+     }
+ }
+ 
+-#[cfg(not(any(windows, target_os = "macos")))]
++/// A PS5: what its owner set in the console's own HDR adjustment, which games are made to go by.
++#[cfg(ps5)]
++mod platform {
++    unsafe extern "C" {
++        /// Fills in the brightest a whole picture, a small part of one, and the darkest, in nits.
++        fn sceSystemServiceGetHdrToneMapLuminance(nits: *mut [f32; 3]) -> i32;
++    }
++
++    pub fn screen(_device: &str) -> Option<super::Screen> {
++        let mut nits = [0.0f32; 3];
++        // SAFETY: a valid out-parameter of the three numbers the call fills in.
++        let result = unsafe { sceSystemServiceGetHdrToneMapLuminance(&mut nits) };
++        static SAID: std::sync::Once = std::sync::Once::new();
++        SAID.call_once(|| eprintln!("[hdr] the console's HDR adjustment: {nits:?} nits (whole picture, brightest, darkest), result {result:#x}"));
++        let said = |nits: f32| (result == 0 && (100.0..=10_000.0).contains(&nits)).then_some(nits);
++        Some(super::Screen { capable: true, on: true, sdr_white: None, peak: said(nits[1]), full_frame: said(nits[0]) })
++    }
++
++    pub fn refresh() {}
++}
++
++#[cfg(not(any(windows, target_os = "macos", ps5)))]
+ mod platform {
+     pub fn screen(_device: &str) -> Option<super::Screen> {
+         None
 diff --git a/crates/render/src/gpu.rs b/crates/render/src/gpu.rs
 index 22be856..38f1ff3 100644
 --- a/crates/render/src/gpu.rs

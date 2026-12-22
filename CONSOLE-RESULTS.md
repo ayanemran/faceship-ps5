@@ -140,3 +140,11 @@ Steps 1 to 3 of `CLAUDE.md` are done. Next: step 4, FaceShip's own code.
 - Run 2: **120 in play**, "runs beautifully". 45 seconds long: 36 seconds of play at 120 shown for 60 game frames
   (none below, but the few with fast-forward), about 4 ms of graphics work a picture, no sound gaps, never
   gave up its pictures between. HD textures, FSR Quality to 4K. Longer play at 120 not yet measured.
+
+## HDR, 2026-12-22, not yet run
+
+- The driver offers a second picture format, 10-bit HDR10 (`patches/ps5-mesa`): VideoOut's 0x8100070400000000, blue
+  in the low bits, as wiliwili's PS5 port registers it. FaceShip's own HDR does the rest. If the console refuses it,
+  the driver registers the buffers as SDR (wrong colours, but a picture) and says so in the log.
+- Automatic max brightness is the console's own HDR adjustment (`sceSystemServiceGetHdrToneMapLuminance`).
+- Reported by others with HDR: a base PS5 froze at times on closing a game with an extra display buffer.
