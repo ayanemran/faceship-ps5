@@ -82,3 +82,12 @@ Steps 1 to 3 of `CLAUDE.md` are done. Next: step 4, FaceShip's own code.
 - FaceShip's own messages were missing from the log: Rust writes to descriptor 2, which
   `ps5_klog_capture_stderr` cannot redirect in a title. `title/output.c` now sends them to the system's
   log and to `/data/faceship/game.log`. Not yet run.
+
+## FaceShip as a title, no game in it, run 2 (with `--fsr`), 2026-12-22
+- 0 failed, clean close; FaceShip's messages now reach the log. Sound heard. 405 MB of the small budget free.
+- FSR 3.1 (FaceShip's own passes) starts and runs: 2560x1440 enlarged to 3840x2160, no error. How it
+  looks and its speed in the game are not known.
+- 3600 of the test's pictures took 78 s, not 60, and its sound, tied to them, ran dry 520 times. The
+  test gave its pictures no time to be shown at, which FaceShip's pacing goes by: thought to be the
+  cause, to be checked with the mended test (times given, sound on its own clock, `frames.csv`).
+- Square and triangle seemed dead: they are the remote's shake (the spin), which the test did not show.

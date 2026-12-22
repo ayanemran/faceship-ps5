@@ -1070,10 +1070,10 @@ index 03a35ce..945ca30 100644
          return;
 diff --git a/game/app/src/ps5.rs b/game/app/src/ps5.rs
 new file mode 100644
-index 0000000..9644c57
+index 0000000..0912135
 --- /dev/null
 +++ b/game/app/src/ps5.rs
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,219 @@
 +//! The game as a PlayStation 5 title: a static library whose C `main` the title's start-up code
 +//! calls. Everything the player keeps is in one folder ([`HOME`]). Built with no copy of the game
 +//! (the stand-in code), it shows a test of the picture, the sound and the controllers instead.
@@ -1172,6 +1172,7 @@ index 0000000..9644c57
 +    render.vsync = Vsync::On;
 +    render.msaa = 4;
 +    render.cache_dir = Some(HOME.into());
++    render.frame_log = Some(PathBuf::from(HOME).join("frames.csv"));
 +    if options.iter().any(|o| o == "--fsr") {
 +        render.upscaler = Upscaler::Fsr;
 +    }
@@ -1204,38 +1205,48 @@ index 0000000..9644c57
 +    eprintln!("PASS: the renderer: picture {:.3}:1, screen at {:?} Hz", display.aspect(), display.refresh_rate());
 +    let failed = usize::from(!kept) + usize::from(sound.is_err());
 +
++    // The sound keeps its own time, as the game's does: the console's 32 kHz, a quiet note for the
++    // first three seconds and while something is held.
++    let holding = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
++    let on = holding.clone();
++    let _ = std::thread::Builder::new().name("test-sound".into()).spawn(move || {
++        let Ok(sound) = sound else { return };
++        let began = Instant::now();
++        let mut at = 0u64;
++        loop {
++            let samples = [(); 560].map(|()| {
++                at += 1;
++                let loud = at < 96_000 || on.load(std::sync::atomic::Ordering::Relaxed);
++                let v = if loud { ((at % 32_000) as f32 * 440.0 * std::f32::consts::TAU / 32_000.0).sin() * 6000.0 } else { 0.0 };
++                [v as i16; 2]
++            });
++            sound.push(&samples, 32_000);
++            std::thread::sleep((began + Duration::from_secs_f64(at as f64 / 32_000.0)).saturating_duration_since(Instant::now()));
++        }
++    });
 +    let frames = std::thread::Builder::new().name("test-frames".into()).spawn(move || {
 +        let began = Instant::now();
-+        let mut held = 0;
++        let mut held = (0, false);
 +        let mut seen = 0;
 +        let mut pad = None;
-+        let mut tone = 0u32;
 +        for number in 1..=seconds * 60 {
 +            let remote = sb4_input::sample();
 +            if sb4_input::pad_name() != pad {
 +                pad = sb4_input::pad_name();
 +                eprintln!("controller: {}", pad.as_deref().unwrap_or("none"));
 +            }
-+            if remote.buttons != held {
-+                held = remote.buttons;
-+                seen |= held;
-+                eprintln!("buttons {held:#06x}, stick {:.2?}, pointer {:.2?}", remote.stick, remote.pointer);
++            if (remote.buttons, remote.shake) != held {
++                held = (remote.buttons, remote.shake);
++                seen |= held.0;
++                eprintln!("buttons {:#06x}, shake {}, stick {:.2?}, pointer {:.2?}", held.0, held.1, remote.stick, remote.pointer);
++                holding.store(held != (0, false), std::sync::atomic::Ordering::Relaxed);
 +            }
 +            // The controller shakes while the game's A is held.
-+            sb4_input::rumble(held & sb4_input::button::A != 0);
-+            sink(picture(number, remote.stick, remote.pointer, held));
-+            // The console's 32 kHz: a quiet note for the first three seconds, and with a button held.
-+            let on = number <= 180 || held != 0;
-+            let samples: Vec<[i16; 2]> = (0..if number % 3 == 0 { 534 } else { 533 })
-+                .map(|_| {
-+                    tone = tone.wrapping_add(1);
-+                    let v = if on { (tone as f32 * 440.0 * std::f32::consts::TAU / 32_000.0).sin() * 6000.0 } else { 0.0 };
-+                    [v as i16; 2]
-+                })
-+                .collect();
-+            if let Ok(sound) = &sound {
-+                sound.push(&samples, 32_000);
-+            }
++            sb4_input::rumble(held.0 & sb4_input::button::A != 0);
++            let mut frame = picture(number, &remote);
++            // The game says when the console would show each picture: at the next sixtieth.
++            frame.due = Some(began + Duration::from_secs_f64((number + 1) as f64 / 60.0));
++            sink(frame);
 +            if number == 120 {
 +                let mut free = 0;
 +                // SAFETY: the console writes the number.
@@ -1256,8 +1267,9 @@ index 0000000..9644c57
 +}
 +
 +/// A slowly changing colour, a white box the left stick moves, a red one where the controller
-+/// points, and a bar along the bottom while a button is held.
-+fn picture(number: u64, stick: [f32; 2], pointer: Option<[f32; 2]>, held: u32) -> Frame {
++/// points, a yellow bar along the bottom while a button is held, and a blue one along the top for the
++/// remote's shake (Mario's spin: square and triangle, or shaking the controller).
++fn picture(number: u64, remote: &sb4_input::Remote) -> Frame {
 +    let screen = Rect { x: 0, y: 0, width: 640, height: 480 };
 +    let turn = number as f32 / 600.0 * std::f32::consts::TAU;
 +    let channel = |offset: f32| (90.0 + 60.0 * (turn + offset).sin()) as u8;
@@ -1267,11 +1279,14 @@ index 0000000..9644c57
 +    };
 +    fill(screen, [channel(0.0), channel(2.1), channel(4.2)], Some(1.0));
 +    let square = |[x, y]: [f32; 2]| Rect { x: (290.0 + 280.0 * x.clamp(-1.0, 1.0)) as _, y: (210.0 + 200.0 * y.clamp(-1.0, 1.0)) as _, width: 60, height: 60 };
-+    fill(square([stick[0], -stick[1]]), [255; 3], None);
-+    if let Some(at) = pointer {
++    fill(square([remote.stick[0], -remote.stick[1]]), [255; 3], None);
++    if let Some(at) = remote.pointer {
 +        fill(square(at), [255, 40, 40], None);
 +    }
-+    if held != 0 {
++    if remote.shake {
++        fill(Rect { x: 0, y: 0, width: 640, height: 20 }, [40, 120, 255], None);
++    }
++    if remote.buttons != 0 {
 +        fill(Rect { x: 0, y: 460, width: 640, height: 20 }, [255, 220, 0], None);
 +    }
 +    frame.commands.push(Command::Present { source: screen, filter: CopyFilter::NONE, gamma: 1.0 });
