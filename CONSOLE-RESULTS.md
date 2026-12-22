@@ -180,7 +180,7 @@ Steps 1 to 3 of `CLAUDE.md` are done. Next: step 4, FaceShip's own code.
   vblanks, before any flip, got 20.87 ms (48 Hz, the bottom of the range) and went back to 59.94 Hz. The Windows build is
   not to blame: any start could meet it. `patches/ps5-mesa/0002-vrr-idle.patch` takes a period over 17.5 ms as VRR idling;
   a display really stuck at 60 Hz (16.7 ms) is still sent back. Not yet run.
-- "Square to spin or a shake drops the fps by 10": the timing log has no lost game frames, but bursts in which pictures
+- (Runs 13 and 14: not mentioned again at 120.) "Square to spin or a shake drops the fps by 10": the timing log has no lost game frames, but bursts in which pictures
   finish 2 ms and 31 ms apart by turns (16 seconds of 511); none in run 11 at 120 Hz. To be looked at again at 120.
 - Run 13, with 0002-vrr-idle: 119.88 Hz taken, though the screen idled at 48 Hz again. In play it went between 120 and 60.
 - Cause: FaceShip's own rule for giving up the pictures between (`Pace::keep_up`) took every picture for the dearest kind.
@@ -188,3 +188,6 @@ Steps 1 to 3 of `CLAUDE.md` are done. Next: step 4, FaceShip's own code.
   Hardly any came late before most drops. On the PS5 each kind now counts by its own cost (`Pace::costs`), given up over 97%.
   Replaying run 13 through it: 14 of 17 drops go; the three in the heavy start (10 to 17 ms a picture) stay. Not yet run.
 - The title and menus at the start are truly at 60: 17 ms a picture on the card in the first seconds. Not looked into.
+- Run 14, with the new count: **"works beautifully, steady 120 fps"**. From second 53 on, no drop by the rule until the game was
+  closed (239 s), besides a few single seconds at 60 to 110. Before that it was at 60 for seconds 3 to 8 and 21 to 51:
+  10.6 to 12.7 ms a picture, really too much for 120. Which scenes those were is not known (likely the title and menus).
