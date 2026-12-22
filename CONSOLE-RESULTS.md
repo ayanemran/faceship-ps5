@@ -112,3 +112,5 @@ Steps 1 to 3 of `CLAUDE.md` are done. Next: step 4, FaceShip's own code.
 - Its Restart failed: FaceShip starts a second copy of itself, which a title may not. It now asks the console to
   open the same title again (`title_restart` in `title/exit.c`). Not yet run.
 - Speed, picture faults and saving: not yet known.
+- Run 2 lasted 13 minutes, played by hand: no crash, "very smooth", picture and sound right by the player's
+  account; about 40 frames a second in heavy scenes such as the opening with Bowser (FSR Quality to 4K). Cause not known.
