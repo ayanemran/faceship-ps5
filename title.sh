@@ -1,23 +1,53 @@
 #!/usr/bin/env bash
-# Builds the test title to work/dist/PPSA96401 (after ./driver.sh setup and release).
+# title.sh test : the small test title, to work/dist/PPSA96401
+# title.sh game : FaceShip itself, to work/dist/PPSA96402. Without the game's recompiled code in
+#                 work/Faceship/game/code it is a test of FaceShip's picture, sound and controllers.
+# Both after ./driver.sh setup and release.
 # The link follows PS5_Vulkan's build-radv-title.sh; the import check is PS5_MarioGalaxy's idea.
 set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd); work="$here/work"; vk="$work/PS5_Vulkan"
 sdk="$vk/.deps/native/ps5-payload-sdk"; native="$vk/tooling/native"; tool="$vk/build/host/ps5-native-tool"
 archive="$vk/.deps/native/radv-release/lib/libvulkan_radeon.ps5.a"
-out="$work/title"; mkdir -p "$out"
+kind=${1:-test}
+case $kind in test) id=PPSA96401 ;; game) id=PPSA96402 ;; *) echo "usage: title.sh test|game" >&2; exit 2 ;; esac
+out="$work/title-$kind"; mkdir -p "$out"
 for f in "$archive" "$tool" "$vk/runtime/libc.prx"; do [[ -e $f ]] || { echo "missing $f: run ./driver.sh" >&2; exit 2; }; done
 
 export RUSTUP_TOOLCHAIN=${FACESHIP_TOOLCHAIN:-1.97.0} RUSTC_BOOTSTRAP=1 RUST_LIBC_UNSTABLE_FREEBSD_VERSION=11
 export CARGO_TARGET_DIR="$work/target" PS5_PAYLOAD_SDK="$sdk"
 export RUSTFLAGS="-C target-cpu=znver2 -C relocation-model=pic -Z tls-model=emulated"
-(cd "$here/title" && cargo build --release -Z build-std=std,panic_unwind --target x86_64-unknown-freebsd)
-rust="$CARGO_TARGET_DIR/x86_64-unknown-freebsd/release/libtitle.a"
+opts=(--release --ignore-rust-version -Z build-std=std,panic_unwind --target x86_64-unknown-freebsd)
+if [[ $kind == test ]]; then
+  about="$here/title"; (cd "$here/title" && cargo build "${opts[@]}")
+  rust="$CARGO_TARGET_DIR/x86_64-unknown-freebsd/release/libtitle.a"
+else
+  about="$here/faceship-title"; game="$work/Faceship/game"; export CARGO_TARGET_DIR="$work/target-ps5"
+  RUSTFLAGS+=" --cfg ps5 --check-cfg=cfg(ps5)"
+  # The C libraries among FaceShip's crates (bzip2, lzma): with the SDK's compiler and headers. Left
+  # alone, cargo takes the PC's own, which makes Linux code.
+  printf '#!/bin/sh\nfor a do shift; case $a in --target=*) ;; *) set -- "$@" "$a" ;; esac; done\nexec sh "%s" "$@"\n' "$vk/tooling/prospero-clang18" > "$work/ps5-cc"
+  chmod +x "$work/ps5-cc"
+  export CC_x86_64_unknown_freebsd="$work/ps5-cc" AR_x86_64_unknown_freebsd="$sdk/bin/llvm-ar"
+  [[ -d $game/code/table ]] || { mkdir -p "$game/code"; cp -r "$game/stand-in" "$game/code/table"; }
+  (cd "$game" && cargo build "${opts[@]}" -p sb4-game-ps5)
+  # Rust's threads get their stacks from title/stacks.c.
+  "$sdk/bin/llvm-objcopy" --redefine-sym pthread_create=title_pthread_create \
+    "$CARGO_TARGET_DIR/x86_64-unknown-freebsd/release/libfaceship.a" "$out/rust.a"
+  rust="$out/rust.a"
+fi
 
 cc() { sh "$vk/tooling/prospero-clang18" "$@"; }
 cc -std=c++20 -O2 -fno-exceptions -fno-rtti -c "$native/app_crt.cpp" -o "$out/app_crt.o"
 cc -O2 -c "$here/shim.c" -o "$out/shim.o"
 cc -O2 -c "$here/title/libc.c" -o "$out/libc.o"
+objects=("$out/app_crt.o" "$out/shim.o" "$out/libc.o")
+if [[ $kind == game ]]; then
+  for f in stacks exit; do cc -O2 -c "$here/title/$f.c" -o "$out/$f.o"; objects+=("$out/$f.o"); done
+  # FaceShip names some of the game's functions. The stand-in has none: each is a trap here.
+  "$sdk/bin/llvm-nm" "$rust" 2>/dev/null | awk '$NF ~ /^(orig_)?fn_[0-9a-f]+$/ { if ($(NF-1) == "U") u[$NF]; else d[$NF] }
+    END { print ".text"; for (n in u) if (!(n in d)) print ".globl " n "\n" n ": ud2" }' > "$out/no-game.s"
+  cc -c "$out/no-game.s" -o "$out/no-game.o"; objects+=("$out/no-game.o")
+fi
 stub() {  # names the graphics modules' functions, which the console supplies
   cc -std=c11 -O2 -fPIC -c "$vk/vendor/ps5/sdk/stubs/$2" -o "$out/$1.o"
   "$sdk/bin/prospero-lld" --shared -soname "$1.prx" -o "$out/$1.so" "$out/$1.o"
@@ -32,13 +62,15 @@ for n in stat fstat readdir; do radv_link_flags+=("--defsym=$n@FBSD_1.0=rs_$n");
 radv_link_flags+=("--defsym=lstat@FBSD_1.0=title_lstat")
 # The answers in title/libc.c, kept local: a title may export nothing.
 names=$(grep -oE '\b(NO|YES)\([a-z0-9_]+\)' "$here/title/libc.c" | sed 's/.*(\(.*\))/\1/' | grep -vx name)
-{ echo '{ local:'; printf '  %s;\n' $names pthread_setname_np; echo '};'; } > "$out/local.map"
+also=; [[ $kind == test ]] || also=_exit
+{ echo '{ local:'; printf '  %s;\n' $names pthread_setname_np $also; echo '};'; } > "$out/local.map"
 for n in $names; do radv_link_flags+=("--defsym=$n=title_$n"); done
 radv_link_flags+=(--version-script "$out/local.map")
+[[ $kind == test ]] || radv_link_flags+=(--defsym=_exit=title_exit --wrap=exit --defsym=__wrap_exit=title_exit)
 "$sdk/bin/prospero-lld" "${radv_linker_script[@]}" --eh-frame-hdr "${radv_link_flags[@]}" \
   --version-script "$native/app-symbols.map" --exclude-libs=ALL -e _start -o "$out/pie.elf" \
-  "$out/app_crt.o" "$out/shim.o" "$out/libc.o" "$rust" "$out/libSceAgc.so" "$out/libSceAgcDriver.so" \
-  "${radv_link_inputs[@]}" --as-needed "$sdk"/target/lib/*.so
+  "${objects[@]}" "$rust" "$out/libSceAgc.so" "$out/libSceAgcDriver.so" \
+  --error-limit=60 "${radv_link_inputs[@]}" --as-needed "$sdk"/target/lib/*.so
 
 # Two libraries link here but give a title nothing, so a call into them would jump to address 0.
 missing=$(comm -23 \
@@ -50,9 +82,9 @@ missing=$(comm -23 \
 
 "$tool" link --in "$out/pie.elf" --out "$out/eboot.elf" --stub-dir "$sdk/target/lib" --stub "$out/libSceAgc.so" \
   --stub "$out/libSceAgcDriver.so" --module-sdk 0x02000009 --companion-sdk 0x08050001 --file-name eboot.elf
-app="$work/dist/PPSA96401"; rm -rf "$app"; mkdir -p "$app/sce_sys" "$app/sce_module"
+app="$work/dist/$id"; rm -rf "$app"; mkdir -p "$app/sce_sys" "$app/sce_module"
 "$tool" self --sign --in "$out/eboot.elf" --out "$app/eboot.bin" --magic 0x1D3D154F
 "$tool" self --inspect --file "$app/eboot.bin"
-cp "$here/title/sce_sys/param.json" "$app/sce_sys/"; python3 "$here/title/icon.py" "$app/sce_sys/icon0.png"
+cp "$about/sce_sys/param.json" "$app/sce_sys/"; python3 "$here/title/icon.py" "$app/sce_sys/icon0.png"
 (cd "$vk/runtime" && sha256sum --check --strict --quiet libc.prx.sha256); cp "$vk/runtime/libc.prx" "$app/sce_module/"
 echo "built $app"

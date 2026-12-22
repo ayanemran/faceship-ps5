@@ -1,0 +1,1321 @@
+diff --git a/crates/hw/src/crash.rs b/crates/hw/src/crash.rs
+index a953a96..f42729d 100644
+--- a/crates/hw/src/crash.rs
++++ b/crates/hw/src/crash.rs
+@@ -1164,6 +1164,11 @@ mod fault {
+     const NEAR_STACK: usize = 64 << 10;
+ 
+     pub fn install() {
++        // The PS5 writes a crash's registers and stack to its own log, which a handler of ours
++        // would take the place of. (A panic is reported by the hook all the same.)
++        if cfg!(ps5) {
++            return;
++        }
+         prepare_thread();
+         // SAFETY: the handler is a plain function that lives as long as the program; the
+         // structure is plain data.
+diff --git a/crates/hw/src/sched.rs b/crates/hw/src/sched.rs
+index cebeb91..20e4709 100644
+--- a/crates/hw/src/sched.rs
++++ b/crates/hw/src/sched.rs
+@@ -44,7 +44,7 @@ mod ctx {
+ const OS_CURRENT_CONTEXT: u32 = 0x8000_00D4;
+ 
+ const MAIN_HOST: u64 = 1;
+-const GUEST_THREAD_STACK: usize = 64 << 20;
++const GUEST_THREAD_STACK: usize = if cfg!(ps5) { 16 << 20 } else { 64 << 20 };
+ 
+ struct State {
+     /// Host thread allowed to run guest code.
+diff --git a/crates/render/src/gpu.rs b/crates/render/src/gpu.rs
+index 22be856..c91e399 100644
+--- a/crates/render/src/gpu.rs
++++ b/crates/render/src/gpu.rs
+@@ -731,6 +731,9 @@ pub(crate) enum NativeWindow {
+     /// A Wayland surface (`wl_surface*`) on its connection (`wl_display*`).
+     #[cfg(not(any(windows, target_os = "macos")))]
+     Wayland { display: usize, surface: usize },
++    /// The console's screen, whole (`VK_KHR_display`): there are no windows.
++    #[cfg(ps5)]
++    Screen,
+     /// An Android window (`ANativeWindow*`).
+     #[cfg(target_os = "android")]
+     Android { window: usize },
+@@ -753,6 +756,8 @@ impl NativeWindow {
+             NativeWindow::Xlib { .. } => ash::khr::xlib_surface::NAME,
+             #[cfg(not(any(windows, target_os = "macos")))]
+             NativeWindow::Wayland { .. } => ash::khr::wayland_surface::NAME,
++            #[cfg(ps5)]
++            NativeWindow::Screen => ash::khr::display::NAME,
+             #[cfg(target_os = "android")]
+             NativeWindow::Android { .. } => ash::khr::android_surface::NAME,
+         }
+@@ -781,6 +786,8 @@ impl NativeWindow {
+                 let info = vk::WaylandSurfaceCreateInfoKHR::default().display(display as *mut vk::wl_display).surface(surface as *mut vk::wl_surface);
+                 unsafe { ash::khr::wayland_surface::Instance::new(entry, instance).create_wayland_surface(&info, None) }
+             }
++            #[cfg(ps5)]
++            NativeWindow::Screen => return screen_surface(entry, instance),
+             #[cfg(target_os = "android")]
+             NativeWindow::Android { window } => {
+                 let info = vk::AndroidSurfaceCreateInfoKHR::default().window(window as *mut vk::ANativeWindow);
+@@ -791,6 +798,28 @@ impl NativeWindow {
+     }
+ }
+ 
++/// The surface of the PS5's screen, in the mode of the size the window says it has.
++#[cfg(ps5)]
++fn screen_surface(entry: &ash::Entry, instance: &ash::Instance) -> Result<vk::SurfaceKHR> {
++    let displays = ash::khr::display::Instance::new(entry, instance);
++    // SAFETY: plain questions to the driver, with what it answered itself.
++    unsafe {
++        let gpu = *instance.enumerate_physical_devices().map_err(vk_err("list GPUs"))?.first().ok_or("no GPU")?;
++        let display = displays.get_physical_device_display_properties(gpu).map_err(vk_err("list displays"))?.first().ok_or("no display")?.display;
++        let modes = displays.get_display_mode_properties(gpu, display).map_err(vk_err("list display modes"))?;
++        let (width, height) = sb4_sdl::ps5::SCREEN;
++        let mode = modes.iter().find(|m| m.parameters.visible_region == vk::Extent2D { width, height }).or(modes.first()).ok_or("no display mode")?;
++        let size = mode.parameters.visible_region;
++        eprintln!("[render] the screen: {}x{} at {:.2} Hz", size.width, size.height, f64::from(mode.parameters.refresh_rate) / 1000.0);
++        let info = vk::DisplaySurfaceCreateInfoKHR::default()
++            .display_mode(mode.display_mode)
++            .image_extent(size)
++            .transform(vk::SurfaceTransformFlagsKHR::IDENTITY)
++            .alpha_mode(vk::DisplayPlaneAlphaFlagsKHR::OPAQUE);
++        displays.create_display_plane_surface(&info, None).map_err(vk_err("create the screen's surface"))
++    }
++}
++
+ /// Where the Vulkan loader is looked for on macOS, in order: what the player names, beside the
+ /// game, in the app's frameworks, in the Vulkan SDK, and where Homebrew puts it.
+ #[cfg(target_os = "macos")]
+@@ -1010,7 +1039,16 @@ fn load_vulkan() -> Result<Loader> {
+         Ok(None) => {}
+         Err(e) => eprintln!("[render] the custom Vulkan driver did not load ({e}): the system's is used"),
+     }
+-    #[cfg(not(target_os = "macos"))]
++    // The PS5 has no loader: the driver (RADV, from PS5_Vulkan) is linked into the program.
++    #[cfg(ps5)]
++    {
++        unsafe extern "system" {
++            fn vk_icdGetInstanceProcAddr(instance: vk::Instance, name: *const c_char) -> vk::PFN_vkVoidFunction;
++        }
++        // SAFETY: the driver's own `vkGetInstanceProcAddr`, there for the program's life.
++        Ok(Loader { entry: unsafe { ash::Entry::from_static_fn(ash::StaticFn { get_instance_proc_addr: vk_icdGetInstanceProcAddr }) } })
++    }
++    #[cfg(not(any(target_os = "macos", ps5)))]
+     {
+         let loader = if cfg!(windows) { "vulkan-1.dll" } else { "libvulkan.so.1" };
+         unsafe { ash::Entry::load() }.map(|entry| Loader { entry }).map_err(|e| format!("the Vulkan loader ({loader}) is not available: {e}"))
+diff --git a/crates/render/src/window/sdl.rs b/crates/render/src/window/sdl.rs
+index 3af7861..fe27661 100644
+--- a/crates/render/src/window/sdl.rs
++++ b/crates/render/src/window/sdl.rs
+@@ -439,6 +439,10 @@ fn set_icon(window: SdlWindow) {
+ 
+ /// What Vulkan draws on: the window's Wayland surface, or its X11 window.
+ fn surface_of(window: SdlWindow) -> Result<NativeWindow, String> {
++    #[cfg(ps5)]
++    if !window.is_null() {
++        return Ok(NativeWindow::Screen);
++    }
+     let api = api();
+     let props = unsafe { (api.get_window_properties)(window) };
+     let pointer = |name: &std::ffi::CStr| unsafe { (api.get_pointer_property)(props, name.as_ptr(), std::ptr::null_mut()) };
+@@ -550,6 +554,8 @@ pub fn create(options: Options) -> Result<(Display, FrameSink), String> {
+     let on = unsafe { (api.get_display_for_window)(window) };
+     let driver = match surface {
+         NativeWindow::Wayland { .. } => "Wayland",
++        #[cfg(ps5)]
++        NativeWindow::Screen => "the PS5's screen",
+         #[cfg(target_os = "android")]
+         NativeWindow::Android { .. } => "Android",
+         _ => "X11",
+diff --git a/crates/runtime/src/mem.rs b/crates/runtime/src/mem.rs
+index 4a12f10..a9501d1 100644
+--- a/crates/runtime/src/mem.rs
++++ b/crates/runtime/src/mem.rs
+@@ -91,13 +91,15 @@ impl Mem {
+             }
+             base
+         };
+-        #[cfg(unix)]
++        #[cfg(ps5)]
++        let base = ps5::guest_space();
++        #[cfg(all(unix, not(ps5)))]
+         let base = unsafe {
+             let reserved = libc::mmap(
+                 core::ptr::null_mut(),
+                 SPACE,
+                 libc::PROT_NONE,
+-                libc::MAP_PRIVATE | libc::MAP_ANON | libc::MAP_NORESERVE,
++                libc::MAP_PRIVATE | libc::MAP_ANON | NORESERVE,
+                 -1,
+                 0,
+             );
+@@ -392,3 +394,52 @@ mod tests {
+         assert_eq!(m.r8(0x8000_3040), 0xFF);
+     }
+ }
++
++/// A PS5 title's `mmap` is charged to a budget of some 448 MB even for space nobody may touch, so
++/// the space is reserved and backed with PS5_Vulkan's platform layer: direct memory, zeroed.
++#[cfg(ps5)]
++mod ps5 {
++    use super::{MEM1_SIZE, MEM2_PHYS, MEM2_SIZE, SPACE};
++    use core::ffi::{c_int, c_void};
++
++    #[repr(C)]
++    struct Shm {
++        direct_start: i64,
++        bytes: usize,
++    }
++    unsafe extern "C" {
++        fn ps5_vrange_reserve(bytes: usize, hint: *mut c_void, alignment: usize, base: *mut *mut c_void) -> c_int;
++        fn ps5_shm_create(bytes: usize, shm: *mut Shm) -> c_int;
++        fn ps5_shm_map(shm: *const Shm, offset: usize, bytes: usize, address: *mut c_void, protection: c_int, flags: u32, view: *mut *mut c_void) -> c_int;
++    }
++    const READ_WRITE: c_int = 3;
++    const FIXED: u32 = 1;
++
++    pub fn guest_space() -> *mut u8 {
++        // SAFETY: the calls as the platform layer declares them; the space is never given back.
++        unsafe {
++            let mut base = core::ptr::null_mut();
++            let status = ps5_vrange_reserve(SPACE, core::ptr::null_mut(), 0, &mut base);
++            assert!(status == 0, "could not reserve guest address space: {status:#010x}");
++            let mut shm = Shm { direct_start: 0, bytes: 0 };
++            let status = ps5_shm_create((MEM1_SIZE + MEM2_SIZE) as usize, &mut shm);
++            assert!(status == 0, "could not allocate guest memory: {status:#010x}");
++            let mut offset = 0;
++            for (start, size) in [(0u32, MEM1_SIZE), (MEM2_PHYS, MEM2_SIZE)] {
++                let at = base.cast::<u8>().add(start as usize);
++                let mut view = core::ptr::null_mut();
++                let status = ps5_shm_map(&shm, offset, size as usize, at.cast(), READ_WRITE, FIXED, &mut view);
++                assert!(status == 0 && view == at.cast(), "could not place guest memory: {status:#010x}");
++                offset += size as usize;
++            }
++            base.cast()
++        }
++    }
++}
++
++/// Reserve address space without backing it. FreeBSD (and the PS5, whose kernel is one) has no such
++/// flag: there an anonymous mapping is only backed as it is touched.
++#[cfg(all(unix, not(target_os = "freebsd")))]
++const NORESERVE: libc::c_int = libc::MAP_NORESERVE;
++#[cfg(all(target_os = "freebsd", not(ps5)))]
++const NORESERVE: libc::c_int = 0;
+diff --git a/crates/sdl/src/lib.rs b/crates/sdl/src/lib.rs
+index 89f44df..37dde68 100644
+--- a/crates/sdl/src/lib.rs
++++ b/crates/sdl/src/lib.rs
+@@ -29,6 +29,8 @@ macro_rules! say {
+ 
+ #[cfg(target_os = "android")]
+ pub mod android;
++#[cfg(ps5)]
++pub mod ps5;
+ 
+ #[cfg(any(not(windows), feature = "windows"))]
+ mod unix {
+@@ -47,14 +49,17 @@ mod unix {
+     /// packs it.
+     pub const OLDEST: c_int = 3_002_000;
+ 
++    #[cfg(not(ps5))]
+     struct Loaded {
+         library: libloading::Library,
+         version: c_int,
+         get_error: unsafe extern "C" fn() -> *const c_char,
+     }
+ 
++    #[cfg(not(ps5))]
+     static LOADED: OnceLock<Result<Loaded, String>> = OnceLock::new();
+ 
++    #[cfg(not(ps5))]
+     fn load() -> Result<Loaded, String> {
+         let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join(LIBRARY))).filter(|path| path.is_file());
+         // SAFETY: SDL's constructors do nothing that could not be done at any time.
+@@ -83,6 +88,7 @@ mod unix {
+         Ok(Loaded { library, version, get_error })
+     }
+ 
++    #[cfg(not(ps5))]
+     fn loaded() -> Result<&'static Loaded, String> {
+         LOADED.get_or_init(load).as_ref().map_err(Clone::clone)
+     }
+@@ -90,6 +96,9 @@ mod unix {
+     /// Loads SDL if it is not yet, and says which version it is (as `SDL_GetVersion` packs it),
+     /// or why there is none.
+     pub fn version() -> Result<c_int, String> {
++        #[cfg(ps5)]
++        return Ok(crate::ps5::VERSION);
++        #[cfg(not(ps5))]
+         loaded().map(|l| l.version)
+     }
+ 
+@@ -103,8 +112,18 @@ mod unix {
+     /// # Safety
+     /// `F` must be the function's type as SDL's headers declare it.
+     pub unsafe fn function<F: Copy>(name: &[u8]) -> Result<F, String> {
++        // The console has no SDL: `ps5` answers for it.
++        #[cfg(ps5)]
++        {
++            assert_eq!(size_of::<F>(), size_of::<*const c_void>(), "a function pointer");
++            let found = crate::ps5::find(name).ok_or_else(|| format!("the PS5 build has no {}", String::from_utf8_lossy(name)))?;
++            // SAFETY: the caller gives the function's true type, which `ps5` declares it as.
++            return Ok(unsafe { std::mem::transmute_copy::<*const c_void, F>(&found) });
++        }
++        #[cfg(not(ps5))]
+         let loaded = loaded()?;
+         // SAFETY: the caller gives the function's true type.
++        #[cfg(not(ps5))]
+         unsafe { loaded.library.get::<F>(name) }.map(|f| *f).map_err(|_| {
+             format!("SDL {} has no {}", words(loaded.version), String::from_utf8_lossy(name.strip_suffix(b"\0").unwrap_or(name)))
+         })
+@@ -112,10 +131,15 @@ mod unix {
+ 
+     /// What SDL said of the last thing that failed on this thread.
+     pub fn error() -> String {
+-        let Ok(loaded) = loaded() else { return String::new() };
+-        // SAFETY: SDL hands out a string of its own, valid until the next call on this thread.
+-        let text = unsafe { (loaded.get_error)() };
+-        text_of(text)
++        #[cfg(ps5)]
++        return "see the lines before this one".into();
++        #[cfg(not(ps5))]
++        {
++            let Ok(loaded) = loaded() else { return String::new() };
++            // SAFETY: SDL hands out a string of its own, valid until the next call on this thread.
++            let text = unsafe { (loaded.get_error)() };
++            text_of(text)
++        }
+     }
+ 
+     /// A string SDL hands out (UTF-8), as text; none for null. Only for pointers SDL itself
+diff --git a/crates/sdl/src/ps5.rs b/crates/sdl/src/ps5.rs
+new file mode 100644
+index 0000000..e2820e6
+--- /dev/null
++++ b/crates/sdl/src/ps5.rs
+@@ -0,0 +1,681 @@
++//! The PlayStation 5 has no SDL. Every SDL function the program looks up by name is answered here
++//! (see [`find`]): one screen-sized window, the controllers through scePad, sound through
++//! sceAudioOut. What a console has no use for (a mouse, a cursor, moving a window) does nothing.
++//!
++//! The console's functions are in no SDK header. Their declarations, the pad sample's layout and
++//! the order of the calls follow PS5_MarioGalaxy's `platform.c` (Mihawk's PS5 Vulkan Template, MIT).
++
++use crate::event::Event;
++use crate::{DisplayMode, Rect};
++use std::collections::VecDeque;
++use std::ffi::{c_char, c_int, c_void};
++use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
++use std::sync::{Condvar, Mutex, MutexGuard};
++use std::time::{Duration, Instant};
++
++unsafe extern "C" {
++    fn sceUserServiceInitialize(params: *const c_void) -> c_int;
++    fn sceUserServiceGetInitialUser(user: *mut i32) -> c_int;
++    fn sceUserServiceGetLoginUserIdList(list: *mut [i32; 4]) -> c_int;
++    fn scePadInit() -> c_int;
++    fn scePadOpen(user: i32, kind: i32, index: i32, params: *const c_void) -> c_int;
++    fn scePadGetHandle(user: i32, kind: i32, index: i32) -> c_int;
++    fn scePadRead(handle: i32, samples: *mut Sample, capacity: i32) -> c_int;
++    fn scePadClose(handle: i32) -> c_int;
++    fn scePadSetVibrationMode(handle: i32, mode: i32) -> c_int;
++    fn scePadSetVibration(handle: i32, motors: *const [u8; 2]) -> c_int;
++    fn scePadSetMotionSensorState(handle: i32, on: bool) -> c_int;
++    fn scePadSetAngularVelocityDeadbandState(handle: i32, on: bool) -> c_int;
++    fn sceAudioOutInit() -> c_int;
++    fn sceAudioOutOpen(user: i32, kind: i32, index: i32, grain: u32, rate: u32, format: u32) -> c_int;
++    fn sceAudioOutOutput(port: i32, samples: *const c_void) -> c_int;
++    fn sceAudioOutClose(port: i32) -> c_int;
++}
++
++fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
++    what.lock().unwrap_or_else(|e| e.into_inner())
++}
++
++/// The version of SDL whose functions these stand in for, as `SDL_GetVersion` packs it.
++pub const VERSION: c_int = 3_002_000;
++
++/// The function that answers for SDL's `name`, if there is one.
++pub fn find(name: &[u8]) -> Option<*const c_void> {
++    let name = std::str::from_utf8(name.strip_suffix(b"\0").unwrap_or(name)).ok()?;
++    macro_rules! table {
++        ($($sdl:literal => $here:expr),* $(,)?) => {
++            match name { $($sdl => Some($here as *const c_void),)* _ => None }
++        };
++    }
++    table! {
++        "SDL_GetVersion" => version, "SDL_GetError" => no_text, "SDL_SetHint" => set_hint,
++        "SDL_InitSubSystem" => init, "SDL_QuitSubSystem" => quit, "SDL_free" => free, "SDL_OpenURL" => open_url,
++        // The window and the screen.
++        "SDL_CreateWindow" => create_window, "SDL_SetWindowTitle" => with_pointer, "SDL_SetWindowPosition" => with_two,
++        "SDL_SetWindowSize" => with_two, "SDL_SetWindowResizable" => with_bool, "SDL_SetWindowFullscreenMode" => with_pointer,
++        "SDL_SetWindowFullscreen" => with_bool, "SDL_GetWindowFlags" => window_flags, "SDL_GetWindowSizeInPixels" => window_size,
++        "SDL_GetWindowPixelDensity" => density, "SDL_GetWindowProperties" => window_properties,
++        "SDL_GetPointerProperty" => pointer_property, "SDL_GetNumberProperty" => number_property,
++        "SDL_ShowWindow" => with_window, "SDL_HideWindow" => with_window, "SDL_RestoreWindow" => with_window,
++        "SDL_SyncWindow" => with_window, "SDL_SetWindowIcon" => with_pointer, "SDL_CreateSurfaceFrom" => create_surface,
++        "SDL_DestroySurface" => free, "SDL_GetDisplayForWindow" => display_for_window, "SDL_GetDisplays" => displays,
++        "SDL_GetPrimaryDisplay" => primary_display, "SDL_GetDisplayName" => display_name, "SDL_GetDisplayBounds" => display_bounds,
++        "SDL_GetDisplayUsableBounds" => display_bounds, "SDL_GetDisplayContentScale" => content_scale,
++        "SDL_GetDesktopDisplayMode" => display_mode, "SDL_GetCurrentDisplayMode" => display_mode,
++        "SDL_GetFullscreenDisplayModes" => display_modes, "SDL_GetClosestFullscreenDisplayMode" => closest_mode,
++        "SDL_GetCurrentVideoDriver" => video_driver, "SDL_DisableScreenSaver" => plain_yes, "SDL_EnableScreenSaver" => plain_yes,
++        "SDL_ShowCursor" => plain_yes, "SDL_HideCursor" => plain_yes,
++        // Events: only the program's own come.
++        "SDL_PollEvent" => poll_event, "SDL_WaitEventTimeout" => wait_event, "SDL_PushEvent" => push_event,
++        "SDL_RegisterEvents" => register_events, "SDL_PumpEvents" => nothing, "SDL_FlushEvents" => flush_events,
++        // Controllers.
++        "SDL_SetGamepadEventsEnabled" => ignore_bool, "SDL_SetJoystickEventsEnabled" => ignore_bool,
++        "SDL_UpdateGamepads" => update_pads, "SDL_GetGamepads" => list_pads, "SDL_GetGamepadGUIDForID" => pad_guid,
++        "SDL_OpenGamepad" => open_pad, "SDL_CloseGamepad" => free, "SDL_GamepadConnected" => pad_connected,
++        "SDL_GetGamepadName" => pad_name, "SDL_GetGamepadVendor" => pad_vendor, "SDL_GetGamepadType" => pad_type,
++        "SDL_GetGamepadButton" => pad_button, "SDL_GetGamepadAxis" => pad_axis, "SDL_GamepadHasSensor" => pad_has_sensor,
++        "SDL_SetGamepadSensorEnabled" => pad_set_sensor, "SDL_GetGamepadSensorData" => pad_sensor,
++        "SDL_GetNumGamepadTouchpads" => pad_touchpads, "SDL_GetGamepadTouchpadFinger" => pad_finger,
++        "SDL_RumbleGamepad" => pad_rumble, "SDL_GetGamepadPath" => pad_path,
++        // HID devices (a Wii Remote is read through them): the console gives a title none.
++        "SDL_hid_init" => hid_init, "SDL_hid_enumerate" => hid_enumerate, "SDL_hid_free_enumeration" => free,
++        "SDL_hid_open_path" => hid_open, "SDL_hid_write" => hid_write, "SDL_hid_read_timeout" => hid_read, "SDL_hid_close" => hid_close,
++        // Sound.
++        "SDL_GetAudioPlaybackDevices" => sound_devices, "SDL_GetAudioDeviceName" => sound_name,
++        "SDL_GetAudioDeviceFormat" => sound_format, "SDL_OpenAudioDeviceStream" => sound_open,
++        "SDL_ResumeAudioStreamDevice" => sound_resume, "SDL_DestroyAudioStream" => sound_close,
++        "SDL_GetAudioStreamDevice" => sound_device, "SDL_PutAudioStreamData" => sound_put,
++    }
++}
++
++// ---------------------------------------------------------------- general
++
++extern "C" fn version() -> c_int { VERSION }
++extern "C" fn no_text() -> *const c_char { c"the console refused".as_ptr() }
++extern "C" fn set_hint(_: *const c_char, _: *const c_char) -> bool { true }
++extern "C" fn init(_: u32) -> bool { true }
++extern "C" fn quit(_: u32) {}
++/// Nothing handed out here is the caller's to free: it is all static, or freed with what it is of.
++extern "C" fn free(_: *mut c_void) {}
++extern "C" fn open_url(_: *const c_char) -> bool { false }
++extern "C" fn nothing() {}
++extern "C" fn plain_yes() -> bool { true }
++extern "C" fn ignore_bool(_: bool) {}
++
++// ---------------------------------------------------------------- the window
++
++/// The size drawn at: the largest PS5_Vulkan's display has. The console scales it to the TV.
++pub const SCREEN: (u32, u32) = (3840, 2160);
++const FULLSCREEN: u64 = 0x1;
++const INPUT_FOCUS: u64 = 0x200;
++const DISPLAY: u32 = 1;
++static WINDOW: u8 = 0;
++
++/// Handed out by pointer, never written.
++struct Shared<T>(T);
++unsafe impl<T> Sync for Shared<T> {}
++static MODE: Shared<DisplayMode> = Shared(DisplayMode {
++    display: DISPLAY,
++    format: 0,
++    w: SCREEN.0 as c_int,
++    h: SCREEN.1 as c_int,
++    pixel_density: 1.0,
++    refresh_rate: 60_000.0 / 1001.0,
++    refresh_rate_numerator: 60_000,
++    refresh_rate_denominator: 1001,
++    internal: std::ptr::null_mut(),
++});
++static MODES: Shared<[*const DisplayMode; 2]> = Shared([&MODE.0, std::ptr::null()]);
++static DISPLAYS: [u32; 2] = [DISPLAY, 0];
++
++extern "C" fn create_window(_: *const c_char, _: c_int, _: c_int, _: u64) -> *mut c_void { (&raw const WINDOW).cast_mut().cast() }
++extern "C" fn with_window(_: *mut c_void) -> bool { true }
++extern "C" fn with_pointer(_: *mut c_void, _: *const c_void) -> bool { true }
++extern "C" fn with_two(_: *mut c_void, _: c_int, _: c_int) -> bool { true }
++extern "C" fn with_bool(_: *mut c_void, _: bool) -> bool { true }
++extern "C" fn window_flags(_: *mut c_void) -> u64 { FULLSCREEN | INPUT_FOCUS }
++unsafe extern "C" fn window_size(_: *mut c_void, w: *mut c_int, h: *mut c_int) -> bool {
++    // SAFETY: the caller's two numbers.
++    unsafe { (*w, *h) = (SCREEN.0 as c_int, SCREEN.1 as c_int) };
++    true
++}
++extern "C" fn density(_: *mut c_void) -> f32 { 1.0 }
++extern "C" fn window_properties(_: *mut c_void) -> u32 { 0 }
++extern "C" fn pointer_property(_: u32, _: *const c_char, or: *mut c_void) -> *mut c_void { or }
++extern "C" fn number_property(_: u32, _: *const c_char, or: i64) -> i64 { or }
++extern "C" fn create_surface(_: c_int, _: c_int, _: u32, _: *mut c_void, _: c_int) -> *mut c_void { std::ptr::null_mut() }
++extern "C" fn display_for_window(_: *mut c_void) -> u32 { DISPLAY }
++unsafe extern "C" fn displays(count: *mut c_int) -> *mut u32 {
++    // SAFETY: the caller's number.
++    unsafe { *count = 1 };
++    DISPLAYS.as_ptr().cast_mut()
++}
++extern "C" fn primary_display() -> u32 { DISPLAY }
++extern "C" fn display_name(_: u32) -> *const c_char { c"TV".as_ptr() }
++unsafe extern "C" fn display_bounds(_: u32, bounds: *mut Rect) -> bool {
++    // SAFETY: the caller's rectangle.
++    unsafe { *bounds = Rect { x: 0, y: 0, w: SCREEN.0 as c_int, h: SCREEN.1 as c_int } };
++    true
++}
++/// The menus are read from a sofa, at 4K: twice their size on a desk.
++extern "C" fn content_scale(_: u32) -> f32 { 2.0 }
++extern "C" fn display_mode(_: u32) -> *const DisplayMode { &MODE.0 }
++unsafe extern "C" fn display_modes(_: u32, count: *mut c_int) -> *mut *const DisplayMode {
++    if !count.is_null() {
++        // SAFETY: the caller's number.
++        unsafe { *count = 1 };
++    }
++    MODES.0.as_ptr().cast_mut()
++}
++unsafe extern "C" fn closest_mode(_: u32, _: c_int, _: c_int, _: f32, _: bool, mode: *mut DisplayMode) -> bool {
++    // SAFETY: the caller's structure.
++    unsafe { *mode = MODE.0 };
++    true
++}
++extern "C" fn video_driver() -> *const c_char { c"ps5".as_ptr() }
++
++// ---------------------------------------------------------------- events
++
++static EVENTS: Mutex<VecDeque<[u8; 128]>> = Mutex::new(VecDeque::new());
++static CAME: Condvar = Condvar::new();
++/// `SDL_EVENT_USER`, the first there is for a program's own.
++static NEXT_EVENT: AtomicU32 = AtomicU32::new(0x8000);
++
++unsafe extern "C" fn poll_event(event: *mut Event) -> bool {
++    let Some(first) = lock(&EVENTS).pop_front() else { return false };
++    // SAFETY: the caller's event.
++    unsafe { (*event).0 = first };
++    true
++}
++unsafe extern "C" fn wait_event(event: *mut Event, milliseconds: c_int) -> bool {
++    let until = Instant::now() + Duration::from_millis(milliseconds.max(0) as u64);
++    let mut events = lock(&EVENTS);
++    loop {
++        if let Some(first) = events.pop_front() {
++            // SAFETY: the caller's event.
++            unsafe { (*event).0 = first };
++            return true;
++        }
++        let left = until.saturating_duration_since(Instant::now());
++        if left.is_zero() {
++            return false;
++        }
++        events = CAME.wait_timeout(events, left).unwrap_or_else(|e| e.into_inner()).0;
++    }
++}
++unsafe extern "C" fn push_event(event: *mut Event) -> bool {
++    // SAFETY: the caller's event.
++    lock(&EVENTS).push_back(unsafe { (*event).0 });
++    CAME.notify_one();
++    true
++}
++extern "C" fn register_events(count: c_int) -> u32 { NEXT_EVENT.fetch_add(count.max(0) as u32, Ordering::Relaxed) }
++extern "C" fn flush_events(first: u32, last: u32) {
++    lock(&EVENTS).retain(|event| !(first..=last).contains(&u32::from_ne_bytes([event[0], event[1], event[2], event[3]])));
++}
++
++// ---------------------------------------------------------------- controllers
++
++/// One reading of a controller as the console writes it.
++#[repr(C)]
++#[derive(Clone, Copy)]
++struct Sample {
++    buttons: u32,
++    left: [u8; 2],
++    right: [u8; 2],
++    triggers: [u8; 2],
++    _reserved: [u8; 2],
++    _orientation: [f32; 4],
++    /// In g: right, out of the controller's face, toward the player. SDL's axes too.
++    acceleration: [f32; 3],
++    /// Radians a second about the same axes, counter-clockwise.
++    turning: [f32; 3],
++    touches: u8,
++    _touch_reserved: [u8; 7],
++    fingers: [Finger; 2],
++    connected: i32,
++    _timestamp: u64,
++    _extension: [u8; 16],
++    _count: u8,
++    _rest: [u8; 15],
++}
++#[repr(C)]
++#[derive(Clone, Copy)]
++struct Finger {
++    x: u16,
++    y: u16,
++    _id: u8,
++    _reserved: [u8; 3],
++}
++const _: () = {
++    assert!(size_of::<Sample>() == 120);
++    assert!(std::mem::offset_of!(Sample, acceleration) == 0x1c);
++    assert!(std::mem::offset_of!(Sample, turning) == 0x28);
++    assert!(std::mem::offset_of!(Sample, connected) == 0x4c);
++    assert!(std::mem::offset_of!(Sample, _timestamp) == 0x50);
++};
++const EMPTY: Sample = {
++    // SAFETY: plain numbers.
++    let mut empty: Sample = unsafe { std::mem::zeroed() };
++    (empty.left, empty.right) = ([128; 2], [128; 2]);
++    empty
++};
++/// The system has the controller (its own menu is open): what the sample holds is not for a game.
++const INTERCEPTED: u32 = 0x8000_0000;
++/// The console's bit for each of SDL's gamepad buttons, by SDL's number. A game is not told of the
++/// Create button, so the touchpad's click is Select here (which opens the settings menu).
++const BUTTONS: [(c_int, u32); 14] = [
++    (0, 0x4000),     // cross
++    (1, 0x2000),     // circle
++    (2, 0x8000),     // square
++    (3, 0x1000),     // triangle
++    (4, 0x10_0000),  // the touchpad's click
++    (6, 0x0008),     // options
++    (7, 0x0002),     // the sticks' clicks
++    (8, 0x0004),
++    (9, 0x0400),     // L1
++    (10, 0x0800),    // R1
++    (11, 0x0010),    // up, down, left, right
++    (12, 0x0040),
++    (13, 0x0080),
++    (14, 0x0020),
++];
++const TOUCHPAD: [f32; 2] = [1920.0, 1080.0];
++const SENSOR_ACCEL: c_int = 1;
++const SENSOR_GYRO: c_int = 2;
++const GRAVITY: f32 = 9.80665;
++/// `SDL_GAMEPAD_TYPE_PS5`, and the numbers its maker gave it.
++const TYPE_PS5: c_int = 6;
++const SONY: u16 = 0x054C;
++const DUALSENSE: u16 = 0x0CE6;
++/// The two motors' mode (the other is the DualSense's own haptics).
++const VIBRATION_COMPATIBLE: i32 = 2;
++const PLAYERS: usize = 4;
++const SCAN_EVERY: Duration = Duration::from_secs(1);
++
++/// A signed-in user's controller.
++#[derive(Clone, Copy)]
++struct Player {
++    user: i32,
++    handle: i32,
++    /// SDL's id for it, a new one each time it is connected; 0 while it is not.
++    id: u32,
++    sample: Sample,
++    /// When its motors are to stop.
++    stop: Option<Instant>,
++}
++struct Pads {
++    players: [Player; PLAYERS],
++    started: bool,
++    scanned: Option<Instant>,
++    next_id: u32,
++    /// What [`list_pads`] hands out.
++    listed: [u32; PLAYERS + 1],
++    /// The user whose controller would not open: said once.
++    refused: i32,
++}
++const NOBODY: Player = Player { user: -1, handle: -1, id: 0, sample: EMPTY, stop: None };
++static PADS: Mutex<Pads> =
++    Mutex::new(Pads { players: [NOBODY; PLAYERS], started: false, scanned: None, next_id: 1, listed: [0; PLAYERS + 1], refused: -1 });
++
++impl Pads {
++    fn open(&mut self, user: i32) {
++        let Some(place) = self.players.iter().position(|p| p.handle < 0) else { return };
++        // SAFETY: plain calls; the console keeps nothing of ours.
++        unsafe {
++            let mut handle = scePadOpen(user, 0, 0, std::ptr::null());
++            if handle < 0 {
++                handle = scePadGetHandle(user, 0, 0);
++            }
++            if handle < 0 {
++                if self.refused != user {
++                    say!("[input] player {}: the console gave no controller ({handle:#010x}); tried again each second", place + 1);
++                }
++                self.refused = user;
++                return;
++            }
++            let rumble = scePadSetVibrationMode(handle, VIBRATION_COMPATIBLE);
++            // The console's own dead band would swallow small turns, which move the pointer.
++            let (motion, band) = (scePadSetMotionSensorState(handle, true), scePadSetAngularVelocityDeadbandState(handle, false));
++            say!("[input] player {}: controller opened (rumble {rumble:#x}, motion {motion:#x}, dead band off {band:#x})", place + 1);
++            self.players[place] = Player { user, handle, ..NOBODY };
++        }
++    }
++
++    /// The signed-in users' controllers: the one who started the title is the first player.
++    fn scan(&mut self) {
++        if self.scanned.is_some_and(|at| at.elapsed() < SCAN_EVERY) {
++            return;
++        }
++        self.scanned = Some(Instant::now());
++        // SAFETY: the console writes the numbers it is given room for.
++        unsafe {
++            if !self.started {
++                sceUserServiceInitialize(std::ptr::null());
++                let pad = scePadInit();
++                self.started = pad >= 0;
++                if !self.started {
++                    say!("[input] the console's controllers would not start: {pad:#010x}");
++                    return;
++                }
++            }
++            if self.players[0].handle < 0 {
++                let mut first = -1;
++                if sceUserServiceGetInitialUser(&mut first) < 0 {
++                    return;
++                }
++                self.open(first);
++                // Nobody else takes the first player's place.
++                if self.players[0].handle < 0 {
++                    return;
++                }
++            }
++            let mut users = [-1; 4];
++            if sceUserServiceGetLoginUserIdList(&mut users) < 0 {
++                return;
++            }
++            for player in &mut self.players[1..] {
++                if player.handle >= 0 && !users.contains(&player.user) {
++                    scePadClose(player.handle);
++                    *player = NOBODY;
++                }
++            }
++            for user in users.into_iter().filter(|&user| user >= 0) {
++                if self.players.iter().all(|p| p.handle < 0 || p.user != user) {
++                    self.open(user);
++                }
++            }
++        }
++    }
++
++    fn read(&mut self) {
++        for player in self.players.iter_mut().filter(|p| p.handle >= 0) {
++            let mut samples = [EMPTY; 64];
++            // SAFETY: room for as many as are asked for.
++            let count = unsafe { scePadRead(player.handle, samples.as_mut_ptr(), 64) };
++            if count < 0 {
++                (player.id, player.sample) = (0, EMPTY);
++                continue;
++            }
++            for sample in &samples[..count.min(64) as usize] {
++                if sample.connected == 0 {
++                    (player.id, player.sample) = (0, EMPTY);
++                    continue;
++                }
++                if player.id == 0 {
++                    player.id = self.next_id;
++                    self.next_id += 1;
++                }
++                // (With the system's menu open the buttons are let go, not held on to.)
++                player.sample = if sample.buttons & INTERCEPTED != 0 { EMPTY } else { *sample };
++            }
++            if player.stop.is_some_and(|at| Instant::now() >= at) {
++                player.stop = None;
++                // SAFETY: two bytes, read at once.
++                unsafe { scePadSetVibration(player.handle, &[0, 0]) };
++            }
++        }
++    }
++}
++
++/// An open gamepad is its id, as a pointer.
++fn with_pad<T>(pad: *mut c_void, or: T, get: impl FnOnce(&mut Player) -> T) -> T {
++    let id = pad as usize as u32;
++    match lock(&PADS).players.iter_mut().find(|p| p.id != 0 && p.id == id) {
++        Some(player) => get(player),
++        None => or,
++    }
++}
++
++extern "C" fn update_pads() {
++    let mut pads = lock(&PADS);
++    pads.scan();
++    pads.read();
++}
++unsafe extern "C" fn list_pads(count: *mut c_int) -> *mut u32 {
++    let mut pads = lock(&PADS);
++    let ids: Vec<u32> = pads.players.iter().map(|p| p.id).filter(|&id| id != 0).collect();
++    pads.listed = [0; PLAYERS + 1];
++    pads.listed[..ids.len()].copy_from_slice(&ids);
++    // SAFETY: the caller's number. (The list is static, and read by the one thread that asks.)
++    unsafe { *count = ids.len() as c_int };
++    pads.listed.as_mut_ptr()
++}
++#[repr(C)]
++struct Guid([u8; 16]);
++extern "C" fn pad_guid(_: u32) -> Guid {
++    let mut guid = [0; 16];
++    guid[4..6].copy_from_slice(&SONY.to_le_bytes());
++    guid[8..10].copy_from_slice(&DUALSENSE.to_le_bytes());
++    Guid(guid)
++}
++extern "C" fn open_pad(id: u32) -> *mut c_void { id as usize as *mut c_void }
++extern "C" fn pad_connected(pad: *mut c_void) -> bool { with_pad(pad, false, |_| true) }
++extern "C" fn pad_name(_: *mut c_void) -> *const c_char { c"DualSense Wireless Controller".as_ptr() }
++extern "C" fn pad_vendor(_: *mut c_void) -> u16 { SONY }
++extern "C" fn pad_type(_: *mut c_void) -> c_int { TYPE_PS5 }
++extern "C" fn pad_button(pad: *mut c_void, button: c_int) -> bool {
++    let Some(&(_, bit)) = BUTTONS.iter().find(|(sdl, _)| *sdl == button) else { return false };
++    with_pad(pad, false, |p| p.sample.buttons & bit != 0)
++}
++extern "C" fn pad_axis(pad: *mut c_void, axis: c_int) -> i16 {
++    // A stick's 0 to 255 about 128, and a trigger's 0 to 255.
++    let stick = |v: u8| ((i32::from(v) - 128) * 32767 / 127).clamp(-32767, 32767) as i16;
++    let trigger = |v: u8| (i32::from(v) * 32767 / 255) as i16;
++    with_pad(pad, 0, |p| match axis {
++        0 | 1 => stick(p.sample.left[axis as usize]),
++        2 | 3 => stick(p.sample.right[axis as usize - 2]),
++        4 | 5 => trigger(p.sample.triggers[axis as usize - 4]),
++        _ => 0,
++    })
++}
++extern "C" fn pad_has_sensor(_: *mut c_void, sensor: c_int) -> bool { matches!(sensor, SENSOR_ACCEL | SENSOR_GYRO) }
++extern "C" fn pad_set_sensor(_: *mut c_void, sensor: c_int, _: bool) -> bool { matches!(sensor, SENSOR_ACCEL | SENSOR_GYRO) }
++unsafe extern "C" fn pad_sensor(pad: *mut c_void, sensor: c_int, out: *mut f32, count: c_int) -> bool {
++    let values = with_pad(pad, None, |p| match sensor {
++        SENSOR_ACCEL => Some(p.sample.acceleration.map(|g| g * GRAVITY)),
++        SENSOR_GYRO => Some(p.sample.turning),
++        _ => None,
++    });
++    let Some(values) = values else { return false };
++    // SAFETY: the caller's room for `count` numbers.
++    unsafe { std::ptr::copy_nonoverlapping(values.as_ptr(), out, count.clamp(0, 3) as usize) };
++    true
++}
++extern "C" fn pad_touchpads(_: *mut c_void) -> c_int { 1 }
++unsafe extern "C" fn pad_finger(pad: *mut c_void, touchpad: c_int, finger: c_int, down: *mut bool, x: *mut f32, y: *mut f32, pressure: *mut f32) -> bool {
++    if touchpad != 0 || !(0..2).contains(&finger) {
++        return false;
++    }
++    let Some((is_down, at)) = with_pad(pad, None, |p| Some((i32::from(p.sample.touches) > finger, p.sample.fingers[finger as usize]))) else { return false };
++    // SAFETY: each the caller's, or null.
++    unsafe {
++        let set = |to: *mut f32, value: f32| if !to.is_null() { *to = value };
++        if !down.is_null() {
++            *down = is_down;
++        }
++        set(x, f32::from(at.x) / TOUCHPAD[0]);
++        set(y, f32::from(at.y) / TOUCHPAD[1]);
++        set(pressure, if is_down { 1.0 } else { 0.0 });
++    }
++    true
++}
++extern "C" fn pad_rumble(pad: *mut c_void, large: u16, small: u16, milliseconds: u32) -> bool {
++    with_pad(pad, false, |p| {
++        p.stop = (large | small != 0).then(|| Instant::now() + Duration::from_millis(milliseconds.into()));
++        // SAFETY: two bytes, read at once.
++        unsafe { scePadSetVibration(p.handle, &[(large >> 8) as u8, (small >> 8) as u8]) >= 0 }
++    })
++}
++extern "C" fn pad_path(_: *mut c_void) -> *const c_char { std::ptr::null() }
++
++extern "C" fn hid_init() -> c_int { -1 }
++extern "C" fn hid_enumerate(_: u16, _: u16) -> *mut c_void { std::ptr::null_mut() }
++extern "C" fn hid_open(_: *const c_char) -> *mut c_void { std::ptr::null_mut() }
++extern "C" fn hid_write(_: *mut c_void, _: *const u8, _: usize) -> c_int { -1 }
++extern "C" fn hid_read(_: *mut c_void, _: *mut u8, _: usize, _: c_int) -> c_int { -1 }
++extern "C" fn hid_close(_: *mut c_void) -> c_int { 0 }
++
++// ---------------------------------------------------------------- sound
++
++const RATE: u32 = 48_000;
++/// Frames the console takes at a time.
++const GRAIN: usize = 256;
++const SOUND_DEVICE: u32 = 1;
++static SOUND_DEVICES: [u32; 2] = [SOUND_DEVICE, 0];
++/// The system's user, whose main port the TV's sound is.
++const USER_SYSTEM: i32 = 0xFF;
++const S16_STEREO: u32 = 1;
++const ALREADY_STARTED: c_int = 0x8026_000E_u32 as c_int;
++
++#[repr(C)]
++struct Spec {
++    format: u32,
++    channels: c_int,
++    freq: c_int,
++}
++type Ask = unsafe extern "C" fn(*mut c_void, *mut c_void, c_int, c_int);
++/// A playing stream. Only its own thread touches `waiting`: it asks for sound, and is answered
++/// ([`sound_put`]) before the asking returns.
++struct Stream {
++    port: i32,
++    channels: usize,
++    ask: Ask,
++    data: *mut c_void,
++    waiting: std::cell::UnsafeCell<Vec<f32>>,
++    playing: AtomicBool,
++    thread: Mutex<Option<std::thread::JoinHandle<()>>>,
++}
++
++unsafe extern "C" fn sound_devices(count: *mut c_int) -> *mut u32 {
++    // SAFETY: the caller's number.
++    unsafe { *count = 1 };
++    SOUND_DEVICES.as_ptr().cast_mut()
++}
++extern "C" fn sound_name(_: u32) -> *const c_char { c"PlayStation 5".as_ptr() }
++unsafe extern "C" fn sound_format(_: u32, spec: *mut Spec, frames: *mut c_int) -> bool {
++    // SAFETY: the caller's.
++    unsafe {
++        *spec = Spec { format: 0x8120, channels: 2, freq: RATE as c_int };
++        if !frames.is_null() {
++            *frames = GRAIN as c_int;
++        }
++    }
++    true
++}
++unsafe extern "C" fn sound_open(_: u32, spec: *const Spec, ask: Option<Ask>, data: *mut c_void) -> *mut c_void {
++    // SAFETY: the caller's description, and the console's plain calls.
++    unsafe {
++        let (Some(ask), Spec { channels, freq, .. }) = (ask, &*spec) else { return std::ptr::null_mut() };
++        if *freq != RATE as c_int || *channels < 2 {
++            say!("[audio] {channels} channels at {freq} asked for: only {RATE} is played");
++            return std::ptr::null_mut();
++        }
++        let started = sceAudioOutInit();
++        if started < 0 && started != ALREADY_STARTED {
++            say!("[audio] the console's sound would not start: {started:#010x}");
++            return std::ptr::null_mut();
++        }
++        let port = sceAudioOutOpen(USER_SYSTEM, 0, 0, GRAIN as u32, RATE, S16_STEREO);
++        if port < 0 {
++            say!("[audio] the console gave no sound port: {port:#010x}");
++            return std::ptr::null_mut();
++        }
++        Box::into_raw(Box::new(Stream {
++            port,
++            channels: *channels as usize,
++            ask,
++            data,
++            waiting: Default::default(),
++            playing: AtomicBool::new(false),
++            thread: Mutex::new(None),
++        }))
++        .cast()
++    }
++}
++fn play(stream: &Stream) {
++    #[repr(align(64))]
++    struct Grain([i16; GRAIN * 2]);
++    let mut grain = Grain([0; GRAIN * 2]);
++    let wanted = GRAIN * stream.channels;
++    let mut failed = false;
++    while stream.playing.load(Ordering::Acquire) {
++        // SAFETY: this thread's alone (see `Stream`); not borrowed while it is asked for.
++        let have = unsafe { (*stream.waiting.get()).len() };
++        if have < wanted {
++            let bytes = ((wanted - have) * 4) as c_int;
++            // SAFETY: the callback with its own data, as SDL calls it.
++            unsafe { (stream.ask)(stream.data, (stream as *const Stream).cast_mut().cast(), bytes, bytes) };
++        }
++        // SAFETY: as above; the asking is over.
++        let waiting = unsafe { &mut *stream.waiting.get() };
++        grain.0.fill(0);
++        for (out, frame) in grain.0.chunks_exact_mut(2).zip(waiting.chunks_exact(stream.channels)) {
++            for (o, v) in out.iter_mut().zip(frame) {
++                *o = (v.clamp(-1.0, 1.0) * 32767.0) as i16;
++            }
++        }
++        waiting.drain(..wanted.min(waiting.len()));
++        // SAFETY: a whole grain; the call waits until the console has room, which paces this thread.
++        let said = unsafe { sceAudioOutOutput(stream.port, grain.0.as_ptr().cast()) };
++        if said < 0 {
++            if !failed {
++                say!("[audio] the console refused sound: {said:#010x}");
++            }
++            failed = true;
++            std::thread::sleep(Duration::from_millis(5));
++        }
++    }
++}
++unsafe extern "C" fn sound_resume(stream: *mut c_void) -> bool {
++    // SAFETY: one of `sound_open`'s, which lives until its thread has ended (see `sound_close`).
++    let playing: &'static Stream = unsafe { &*stream.cast::<Stream>() };
++    if playing.playing.swap(true, Ordering::AcqRel) {
++        return true;
++    }
++    struct Send(&'static Stream);
++    // SAFETY: see `Stream`.
++    unsafe impl std::marker::Send for Send {}
++    let send = Send(playing);
++    let spawned = std::thread::Builder::new().name("audio-out".into()).spawn(move || {
++        let send = send;
++        play(send.0)
++    });
++    match spawned {
++        Ok(thread) => {
++            *lock(&playing.thread) = Some(thread);
++            true
++        }
++        Err(_) => {
++            playing.playing.store(false, Ordering::Release);
++            false
++        }
++    }
++}
++unsafe extern "C" fn sound_close(stream: *mut c_void) {
++    if stream.is_null() {
++        return;
++    }
++    // SAFETY: made by `sound_open`, let go of once, after its thread has ended.
++    unsafe {
++        let stream = stream.cast::<Stream>();
++        (*stream).playing.store(false, Ordering::Release);
++        let thread = lock(&(*stream).thread).take();
++        if let Some(thread) = thread {
++            let _ = thread.join();
++        }
++        // (What is still queued is played out first.)
++        sceAudioOutOutput((*stream).port, std::ptr::null());
++        sceAudioOutClose((*stream).port);
++        drop(Box::from_raw(stream));
++    }
++}
++extern "C" fn sound_device(_: *mut c_void) -> u32 { SOUND_DEVICE }
++unsafe extern "C" fn sound_put(stream: *mut c_void, samples: *const c_void, bytes: c_int) -> bool {
++    // SAFETY: called by the stream's own thread, from the callback, with that many bytes of sound.
++    unsafe {
++        let waiting = &mut *(*stream.cast::<Stream>()).waiting.get();
++        waiting.extend_from_slice(std::slice::from_raw_parts(samples.cast::<f32>(), bytes.max(0) as usize / 4));
++    }
++    true
++}
+diff --git a/crates/settings/src/lib.rs b/crates/settings/src/lib.rs
+index 3043fb2..1fdbe99 100644
+--- a/crates/settings/src/lib.rs
++++ b/crates/settings/src/lib.rs
+@@ -906,7 +906,7 @@ impl Default for FramerateCap {
+     /// [`FramerateCap::Monitor`]); uncapped elsewhere, as it has been since the first release:
+     /// there the cap is the player's to set, and nothing measured asks for another default.
+     fn default() -> Self {
+-        if cfg!(any(target_os = "linux", target_os = "android")) { Self::Monitor } else { Self::Uncapped }
++        if cfg!(any(target_os = "linux", target_os = "android", ps5)) { Self::Monitor } else { Self::Uncapped }
+     }
+ }
+ 
+diff --git a/crates/xr/src/loader.rs b/crates/xr/src/loader.rs
+index ce5e83e..77cf6af 100644
+--- a/crates/xr/src/loader.rs
++++ b/crates/xr/src/loader.rs
+@@ -427,6 +427,9 @@ fn open(library: &Path, name: String) -> Result<Runtime, String> {
+ /// name on the library path and what a full path's library needs through its own run path.
+ #[cfg(not(windows))]
+ fn open(library: &Path, name: String) -> Result<Runtime, String> {
++    if cfg!(ps5) {
++        return Err("the PS5 build has no VR".into());
++    }
+     let module = unsafe { libloading::Library::new(library) }.map_err(|e| format!("load the VR runtime {name} ({}): {e}", library.display()))?;
+     let negotiate = unsafe { module.get::<Negotiate>(b"xrNegotiateLoaderRuntimeInterface\0") }
+         .map(|f| *f)
+diff --git a/game/Cargo.toml b/game/Cargo.toml
+index 05d82d2..a050995 100644
+--- a/game/Cargo.toml
++++ b/game/Cargo.toml
+@@ -3,7 +3,7 @@
+ # Run cargo from this folder so `.cargo/config.toml` applies.
+ [workspace]
+ resolver = "3"
+-members = ["app", "android", "code/*"]
++members = ["app", "android", "ps5", "code/*"]
+ # (`android` is the same program as a library: built by name, see its Cargo.toml.)
+ default-members = ["app"]
+ 
+diff --git a/game/app/src/main.rs b/game/app/src/main.rs
+index d2b2e19..e5078ec 100644
+--- a/game/app/src/main.rs
++++ b/game/app/src/main.rs
+@@ -7,6 +7,8 @@ extern crate sb4_runtime;
+ 
+ #[cfg(target_os = "android")]
+ mod android;
++#[cfg(ps5)]
++mod ps5;
+ mod ctl;
+ mod hooks;
+ mod full_dive;
+@@ -33,7 +35,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
+ use std::time::{Duration, Instant};
+ 
+ /// Guest calls nest as host calls, so the guest's first thread gets a deep host stack.
+-const MAIN_THREAD_STACK: usize = 256 << 20;
++const MAIN_THREAD_STACK: usize = if cfg!(ps5) { 128 << 20 } else { 256 << 20 };
+ 
+ /// Guest OS routines the runtime calls into.
+ const GUEST_OS: GuestOs = GuestOs { dispatch_interrupt: sb4_code::at(0x805b_9ea0), decrementer_callback: sb4_code::at(0x805b_4670) };
+@@ -163,7 +165,9 @@ enum When {
+ fn arguments() -> Vec<String> {
+     #[cfg(target_os = "android")]
+     return android::arguments();
+-    #[cfg(not(target_os = "android"))]
++    #[cfg(ps5)]
++    return ps5::arguments();
++    #[cfg(not(any(target_os = "android", ps5)))]
+     std::env::args().skip(1).collect()
+ }
+ 
+diff --git a/game/app/src/presence.rs b/game/app/src/presence.rs
+index 03a35ce..945ca30 100644
+--- a/game/app/src/presence.rs
++++ b/game/app/src/presence.rs
+@@ -54,6 +54,10 @@ static FRAMES: AtomicU64 = AtomicU64::new(0);
+ 
+ /// Starts the status if there is a Discord application to show it under. The names are read on a thread of their own.
+ pub fn start(files: PathBuf, language: DiscLanguage, enabled: bool) {
++    // (The console runs no Discord.)
++    if cfg!(ps5) {
++        return;
++    }
+     let Some(presence) = Presence::start_from_environment() else {
+         eprintln!("[discord] no Discord application id: the status stays off");
+         return;
+diff --git a/game/app/src/ps5.rs b/game/app/src/ps5.rs
+new file mode 100644
+index 0000000..9644c57
+--- /dev/null
++++ b/game/app/src/ps5.rs
+@@ -0,0 +1,204 @@
++//! The game as a PlayStation 5 title: a static library whose C `main` the title's start-up code
++//! calls. Everything the player keeps is in one folder ([`HOME`]). Built with no copy of the game
++//! (the stand-in code), it shows a test of the picture, the sound and the controllers instead.
++use sb4_hw::gx::Frame;
++use sb4_hw::gx::frame::{Clear, Command, CopyFilter, Rect};
++use std::ffi::{c_char, c_int};
++use std::path::{Path, PathBuf};
++use std::process::ExitCode;
++use std::time::{Duration, Instant};
++
++/// Settings, saves (`nand`), the game's files (`extracted`) and crash reports.
++const HOME: &str = "/data/faceship";
++/// Further options, one a line, as on a PC's command line (`-v`); for trying things out.
++const MORE_OPTIONS: &str = "options.txt";
++/// The window thread's stack: a title's first thread has 2 MB, a PC's 8.
++const STACK: usize = 32 << 20;
++
++unsafe extern "C" {
++    fn ps5_klog_capture_stderr(prefix: *const c_char) -> c_int;
++    fn sceSystemServiceHideSplashScreen() -> c_int;
++    fn sceKernelAvailableFlexibleMemorySize(available: *mut usize) -> c_int;
++}
++
++fn more_options() -> Vec<String> {
++    let text = std::fs::read_to_string(Path::new(HOME).join(MORE_OPTIONS)).unwrap_or_default();
++    text.lines().map(str::trim).filter(|line| !line.is_empty()).map(String::from).collect()
++}
++
++/// A title has no command line: where everything is, then the player's own options.
++pub fn arguments() -> Vec<String> {
++    let at = |name: &str| format!("{HOME}/{name}");
++    ["--disc".into(), at("extracted"), "--nand".into(), at("nand")].into_iter().chain(more_options()).collect()
++}
++
++/// Called by the title's start-up code; it closes the title when this returns.
++#[unsafe(no_mangle)]
++pub extern "C" fn main(_argc: c_int, _argv: *const *const c_char) -> c_int {
++    // SAFETY: the console's plain calls, and variables set before any thread is started.
++    unsafe {
++        // Standard error goes to the system's log.
++        ps5_klog_capture_stderr(c"[faceship] ".as_ptr());
++        sceSystemServiceHideSplashScreen();
++        for (name, value) in [("HOME", HOME), (sb4_settings::LAUNCHER_DATA, HOME), ("TMPDIR", "/data/faceship/tmp"), ("SB4_HD_PACK", "/data/faceship/hd/pack")] {
++            std::env::set_var(name, value);
++        }
++        // Path tracing is left for later.
++        std::env::set_var("SB4_RAY_TRACING", "off");
++    }
++    for folder in ["tmp", "nand"] {
++        if let Err(e) = std::fs::create_dir_all(Path::new(HOME).join(folder)) {
++            eprintln!("{HOME}/{folder} could not be made: {e}");
++        }
++    }
++    let run = || if sb4_code::FUNCTIONS.is_empty() { test() } else { super::main() };
++    let ended = std::thread::Builder::new().name("window".into()).stack_size(STACK).spawn(run).map(|thread| thread.join());
++    match ended {
++        Ok(Ok(code)) if code == ExitCode::SUCCESS => 0,
++        Err(e) => {
++            eprintln!("error: the first thread could not be started: {e}");
++            1
++        }
++        _ => 1,
++    }
++}
++
++/// How long the test runs; `--seconds <n>` in the options changes it.
++const SECONDS: u64 = 60;
++
++/// The game's own renderer, sound and controller code with no game behind them. `--fsr` in the
++/// options draws small and enlarges with FSR.
++fn test() -> ExitCode {
++    use sb4_settings::{Settings, Upscaler, Vsync};
++    eprintln!("FaceShip title test starts");
++    let options = more_options();
++    let value = |name: &str| options.iter().position(|o| o == name).and_then(|at| options.get(at + 1));
++    let seconds = value("--seconds").and_then(|s| s.parse().ok()).unwrap_or(SECONDS);
++    // As the game's own start does it: guest memory first, and kept.
++    let mem = sb4_runtime::Mem::new();
++    mem.w32(0x8000_0000, 0x1234_5678);
++    mem.w32(0x93FF_FFFC, 0x9ABC_DEF0);
++    let kept = mem.r32(0x8000_0000) == 0x1234_5678 && mem.r32(0x93FF_FFFC) == 0x9ABC_DEF0;
++    eprintln!("{}: guest memory", if kept { "PASS" } else { "FAIL" });
++
++    let settings = Settings::load_or_default();
++    sb4_input::configure(settings.input.clone());
++    let sound = sb4_audio::output::Output::open(&sb4_audio::output::Settings { volume: 0.5, effects: 1.0, device: String::new(), rear: false });
++    match &sound {
++        Ok(sound) => eprintln!("PASS: sound on {}", sound.device()),
++        Err(e) => eprintln!("FAIL: sound: {e}"),
++    }
++
++    let game_files = PathBuf::from(HOME).join("tmp/no-game");
++    let _ = std::fs::create_dir_all(&game_files);
++    let mut render = sb4_render::example_settings();
++    render.aspect = 16.0 / 9.0;
++    render.vsync = Vsync::On;
++    render.msaa = 4;
++    render.cache_dir = Some(HOME.into());
++    if options.iter().any(|o| o == "--fsr") {
++        render.upscaler = Upscaler::Fsr;
++    }
++    let made = sb4_render::create(sb4_render::Options {
++        title: "FaceShip".into(),
++        settings: render,
++        aspect_from_window: false,
++        display: settings.display.clone(),
++        validation: false,
++        background: false,
++        overlay: sb4_settings::PerformanceOverlay::Fps,
++        game_files,
++        vr: None,
++        settings_file: Some(Settings::default_path()),
++        hd_keys: None,
++        hd_pack_built: false,
++        texture_pack_files: None,
++        menu_host: None,
++        hdr_calibration: false,
++        early_start: None,
++    });
++    let (display, mut sink) = match made {
++        Ok(made) => made,
++        Err(e) => {
++            eprintln!("FAIL: the renderer: {e}");
++            eprintln!("FaceShip title test ends: 1 failed");
++            return ExitCode::FAILURE;
++        }
++    };
++    eprintln!("PASS: the renderer: picture {:.3}:1, screen at {:?} Hz", display.aspect(), display.refresh_rate());
++    let failed = usize::from(!kept) + usize::from(sound.is_err());
++
++    let frames = std::thread::Builder::new().name("test-frames".into()).spawn(move || {
++        let began = Instant::now();
++        let mut held = 0;
++        let mut seen = 0;
++        let mut pad = None;
++        let mut tone = 0u32;
++        for number in 1..=seconds * 60 {
++            let remote = sb4_input::sample();
++            if sb4_input::pad_name() != pad {
++                pad = sb4_input::pad_name();
++                eprintln!("controller: {}", pad.as_deref().unwrap_or("none"));
++            }
++            if remote.buttons != held {
++                held = remote.buttons;
++                seen |= held;
++                eprintln!("buttons {held:#06x}, stick {:.2?}, pointer {:.2?}", remote.stick, remote.pointer);
++            }
++            // The controller shakes while the game's A is held.
++            sb4_input::rumble(held & sb4_input::button::A != 0);
++            sink(picture(number, remote.stick, remote.pointer, held));
++            // The console's 32 kHz: a quiet note for the first three seconds, and with a button held.
++            let on = number <= 180 || held != 0;
++            let samples: Vec<[i16; 2]> = (0..if number % 3 == 0 { 534 } else { 533 })
++                .map(|_| {
++                    tone = tone.wrapping_add(1);
++                    let v = if on { (tone as f32 * 440.0 * std::f32::consts::TAU / 32_000.0).sin() * 6000.0 } else { 0.0 };
++                    [v as i16; 2]
++                })
++                .collect();
++            if let Ok(sound) = &sound {
++                sound.push(&samples, 32_000);
++            }
++            if number == 120 {
++                let mut free = 0;
++                // SAFETY: the console writes the number.
++                unsafe { sceKernelAvailableFlexibleMemorySize(&mut free) };
++                eprintln!("small memory budget: {} MB free", free >> 20);
++            }
++            std::thread::sleep((began + Duration::from_secs_f64(number as f64 / 60.0)).saturating_duration_since(Instant::now()));
++        }
++        sb4_input::rumble(false);
++        eprintln!("{} pictures sent in {:.2} s; buttons seen {seen:#06x}", seconds * 60, began.elapsed().as_secs_f64());
++        eprintln!("FaceShip title test ends: {failed} failed");
++        sb4_render::exit(0);
++    });
++    if let Err(e) = frames {
++        eprintln!("FAIL: no thread for the pictures: {e}");
++    }
++    display.run()
++}
++
++/// A slowly changing colour, a white box the left stick moves, a red one where the controller
++/// points, and a bar along the bottom while a button is held.
++fn picture(number: u64, stick: [f32; 2], pointer: Option<[f32; 2]>, held: u32) -> Frame {
++    let screen = Rect { x: 0, y: 0, width: 640, height: 480 };
++    let turn = number as f32 / 600.0 * std::f32::consts::TAU;
++    let channel = |offset: f32| (90.0 + 60.0 * (turn + offset).sin()) as u8;
++    let mut frame = Frame::default();
++    let mut fill = |rect, [r, g, b]: [u8; 3], depth| {
++        frame.commands.push(Command::Clear(Clear { rect, color: [r, g, b, 255], clear_color: true, clear_alpha: true, depth }));
++    };
++    fill(screen, [channel(0.0), channel(2.1), channel(4.2)], Some(1.0));
++    let square = |[x, y]: [f32; 2]| Rect { x: (290.0 + 280.0 * x.clamp(-1.0, 1.0)) as _, y: (210.0 + 200.0 * y.clamp(-1.0, 1.0)) as _, width: 60, height: 60 };
++    fill(square([stick[0], -stick[1]]), [255; 3], None);
++    if let Some(at) = pointer {
++        fill(square(at), [255, 40, 40], None);
++    }
++    if held != 0 {
++        fill(Rect { x: 0, y: 460, width: 640, height: 20 }, [255, 220, 0], None);
++    }
++    frame.commands.push(Command::Present { source: screen, filter: CopyFilter::NONE, gamma: 1.0 });
++    (frame.number, frame.picture) = (number, number);
++    frame
++}
+diff --git a/game/ps5/Cargo.toml b/game/ps5/Cargo.toml
+new file mode 100644
+index 0000000..546d6d5
+--- /dev/null
++++ b/game/ps5/Cargo.toml
+@@ -0,0 +1,35 @@
++# The game as a PS5 title: a static library, made from the program's own source, that the kit's
++# `title.sh` links with the graphics driver.
++[package]
++name = "sb4-game-ps5"
++version = "1.1.4"
++edition = "2024"
++
++[lib]
++name = "faceship"
++path = "../app/src/main.rs"
++crate-type = ["staticlib"]
++test = false
++doctest = false
++
++[dependencies]
++sb4-code = { path = "../code/table" }
++sb4-runtime = { path = "../../crates/runtime" }
++sb4-dol = { path = "../../crates/dol" }
++sb4-hw = { path = "../../crates/hw" }
++sb4-interp = { path = "../../crates/interp" }
++sb4-hd = { path = "../../crates/hd" }
++sb4-formats = { path = "../../crates/formats" }
++sb4-render = { path = "../../crates/render" }
++sb4-input = { path = "../../crates/input" }
++sb4-look = { path = "../../crates/look" }
++sb4-settings = { path = "../../crates/settings" }
++sb4-audio = { path = "../../crates/audio" }
++sb4-presence = { path = "../../crates/presence" }
++
++[target.'cfg(unix)'.dependencies]
++libc = "0.2"
++
++[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
++# SDL's signals in a headless run.
++sb4-sdl = { path = "../../crates/sdl" }
