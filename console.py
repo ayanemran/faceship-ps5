@@ -2,7 +2,7 @@
 """Works with a built title on the PS5.
   console.py <PS5 address> check            : which services answer
   console.py <PS5 address> upload <folder>  : copy a built title to /data/homebrew (close it first)
-  console.py <PS5 address> watch [seconds]  : show and save what the driver test says
+  console.py <PS5 address> watch [seconds]  : show and save what a test title says
 """
 import importlib.util, re, socket, sys, time
 from ftplib import FTP
@@ -10,7 +10,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SERVICES = {"program loader": 9021, "system log": 3232, "file transfer": 2121}
-DEATH = re.compile(r"fatal signal|GPU_FAULT|gpu fault", re.I)
+OURS = re.compile(r"\[(radv-smoke|faceship)[]:]")
+STARTS = re.compile(r"\] (RADV smoke|FaceShip title) test starts")
+ENDS = re.compile(r"\] (RADV smoke|FaceShip title) test ends")
+DEATH = re.compile(r"fatal signal|GPU_FAULT|gpu fault|App Crash|exited on signal", re.I)
 
 
 def check(host):
@@ -51,15 +54,18 @@ def upload(host, folder):
 
 
 def watch(host, seconds):
-    log = HERE / "work/logs" / time.strftime("smoke-%Y%m%d-%H%M%S.log")
+    log = HERE / "work/logs" / time.strftime("title-%Y%m%d-%H%M%S.log")
     log.parent.mkdir(parents=True, exist_ok=True)
     s = socket.create_connection((host, SERVICES["system log"]), timeout=10)
-    opened, pending, started, dying = time.time(), b"", False, None
+    opened, pending, started, dying, ended = time.time(), b"", False, None, None
     s.settimeout(1)
     with log.open("w") as out:
         print("Listening. Wait for 'Start the title now'.", flush=True)
         told = False
         while time.time() - opened < seconds and not (dying and time.time() - dying > 5):
+            # A few seconds more after the end, to see whether the title closes without a crash.
+            if ended and time.time() - ended > 10:
+                break
             # The console first repeats old lines; they are saved but not taken for this run.
             if not told and time.time() - opened > 4:
                 told = True
@@ -75,14 +81,16 @@ def watch(host, seconds):
                 out.write(line + "\n"); out.flush()
                 if not told:
                     continue
-                if "[radv-smoke" in line or DEATH.search(line):
+                if OURS.search(line) or DEATH.search(line):
                     print(line, flush=True)
-                started |= "RADV smoke test starts" in line
-                if started and "RADV smoke test ends" in line:
-                    print(f"\nFinished. Full log: {log}")
-                    return
+                started |= bool(STARTS.search(line))
+                if started and ENDS.search(line):
+                    ended = ended or time.time()
                 if DEATH.search(line) and not dying:
                     dying = time.time()
+    if ended:
+        print(f"\nThe test finished, {'then the title crashed while closing' if dying else 'with no crash after it'}. Full log: {log}")
+        return
     print(f"\nThe test did not finish ({'it crashed' if dying else 'started' if started else 'it never started'}). Full log: {log}")
     sys.exit(3)
 

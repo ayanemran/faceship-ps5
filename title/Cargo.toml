@@ -1,0 +1,13 @@
+[package]
+name = "title"
+version = "0.1.0"
+edition = "2021"
+[lib]
+crate-type = ["staticlib"]
+[dependencies]
+libc = "0.2"
+# FaceShip's version. No "loaded": the driver is linked in, not looked up.
+ash = { version = "=0.38.0", default-features = false, features = ["std", "debug"] }
+[profile.release]
+debug = 0
+[workspace]
