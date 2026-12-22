@@ -37,3 +37,12 @@
 
 Next: steps 2 and 3 of `CLAUDE.md` (graphics driver, packaging as a title), then this probe again
 as a title, since a title has other memory limits and another sandbox.
+
+## Graphics driver test, 2026-12-22: 153 passed, 1 failed (as an installed title, PPSA99014)
+- PS5_Vulkan `7f492b4`, PS5_Mesa `1ba9874`, debug build, with kstuff and ShadowMountPlus running.
+- RADV starts on firmware 13.20 and reports "PlayStation 5 GPU (RADV NAVI21), Vulkan 1.4.354".
+  No crash and no GPU fault.
+- Presenting works through `VK_KHR_display`: one 3840x2160 display, 60 frames, paced at 59.94 Hz.
+- The one FAIL is "display: its modes". The test has room for fewer modes than the display's two, and
+  counts the shortened list as an error. The author's run fails the same check. Not a driver fault.
+- Only the debug build has run; the release build (for the game) has not.
