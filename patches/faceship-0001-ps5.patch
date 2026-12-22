@@ -271,8 +271,82 @@ index 0337e1c..fc112d7 100644
  
  /// The renderer's settings as the game starts with them when nothing else is said, for the
  /// examples that open a window or a layer of their own (`gpu_probe`, `window_smoke`).
+diff --git a/crates/render/src/renderer.rs b/crates/render/src/renderer.rs
+index a9111f1..cf1b8fe 100644
+--- a/crates/render/src/renderer.rs
++++ b/crates/render/src/renderer.rs
+@@ -1239,6 +1239,8 @@ struct PerFrame {
+     queries: vk::QueryPool,
+     /// Set when the queries hold a frame that was shown: when it was shown, in `sb4_perf::now_us` time.
+     timed_at: Option<u64>,
++    /// The picture was drawn for its copies alone (see [`Renderer::card_costs`]).
++    unshown: bool,
+     /// The last two queries were written: the frame went through the upscaler.
+     upscale_timed: bool,
+     /// The queries were written for a game picture (see [`Renderer::gpu_time`]).
+@@ -2786,6 +2788,10 @@ pub struct Renderer {
+     picture_ms: Option<f32>,
+     /// The card's time for one between two of the upscaler's, likewise (see [`Upscale::plan`]).
+     between_ms: Option<f32>,
++    /// The card's time for any game picture shown lately, and for one drawn for its copies alone,
++    /// unshown (see [`Renderer::card_costs`]).
++    shown_ms: Option<f32>,
++    unshown_ms: Option<f32>,
+     /// How much of a traced picture's time one between two cost at least lately: what none made
+     /// goes back to (see `read_gpu_time`).
+     between_share: f32,
+@@ -4108,6 +4114,7 @@ impl Renderer {
+                     vk::QueryPool::null()
+                 },
+                 timed_at: None,
++                unshown: false,
+                 upscale_timed: false,
+                 timed: false,
+                 between: false,
+@@ -4384,6 +4391,8 @@ impl Renderer {
+             trace_cut: true,
+             gpu_ms: None,
+             picture_ms: None,
++            shown_ms: None,
++            unshown_ms: None,
+             between_ms: None,
+             between_share: BETWEEN_SHARE,
+             camera: None,
+@@ -6402,6 +6411,14 @@ impl Renderer {
+         self.trace_failed = Some(extent);
+     }
+ 
++    /// The graphics card's time lately for a game picture shown, and for one drawn for its copies
++    /// alone, in milliseconds, each by itself (see `Pace::costs`). `None` while path tracing, which
++    /// is counted its own way, and until one shown has been timed.
++    pub fn card_costs(&self) -> Option<(f32, f32)> {
++        let shown = self.shown_ms.filter(|_| !self.tracing_wanted())?;
++        Some((shown, self.unshown_ms.unwrap_or(shown)))
++    }
++
+     /// What a game picture has cost lately, in milliseconds (an average over the last ten or
+     /// so): the graphics card's time for one, or the drawing thread's for one shown, waits for
+     /// the card included, where that is longer (as for a picture between game frames, whose
+@@ -7403,6 +7420,7 @@ impl Renderer {
+         // (Or between two traced, with no upscaler: see the plan above.)
+         let lit_again = game && show && self.lit_again;
+         self.frames[f].between = between || !show || lit_again;
++        self.frames[f].unshown = !show;
+         // Path tracing: the scene's light, traced before its surfaces are drawn lit by it (no scene
+         // is kept while it is: see the key).
+         let traced = if game { self.trace_frame(cmd, f, frame, blocks, blended, motion_before.as_deref(), (show || dump_this) && !between && !lit_again) } else { Vec::new() };
+@@ -9559,6 +9577,9 @@ impl Renderer {
+         let ticks = span(data[0], data[1]) + span(data[2], data[3]);
+         let ms = ticks as f64 * f64::from(self.gpu.limits.timestamp_period) / 1e6;
+         if timed {
++            // (Slower than the averages below: those shown cost two different times by turns.)
++            let kind = if self.frames[f].unshown { &mut self.unshown_ms } else { &mut self.shown_ms };
++            *kind = Some(kind.map_or(ms as f32, |was| 0.95 * was + 0.05 * ms as f32));
+             let average = if self.frames[f].between { &mut self.between_ms } else { &mut self.gpu_ms };
+             *average = Some(average.map_or(ms as f32, |was| 0.9 * was + 0.1 * ms as f32));
+             if !self.frames[f].between {
 diff --git a/crates/render/src/window/mod.rs b/crates/render/src/window/mod.rs
-index cda4b6f..c9d2307 100644
+index cda4b6f..05cdb43 100644
 --- a/crates/render/src/window/mod.rs
 +++ b/crates/render/src/window/mod.rs
 @@ -935,7 +935,7 @@ impl Menu {
@@ -284,7 +358,58 @@ index cda4b6f..c9d2307 100644
              pace.interpolate = now.frame_interpolation && !renderer.generates_frames();
              pace.left_to_generation = now.frame_interpolation && renderer.generates_frames();
          }
-@@ -1436,10 +1436,11 @@ const PROBE_MOST: f64 = 2.5;
+@@ -1114,6 +1114,11 @@ struct Pace {
+     /// With `probes`: the share of the latest game frames that were drawn again as the game made
+     /// them before the next (see `exact::needed`), a running average.
+     redrawn: f64,
++    /// On a PS5: what a picture shown costs the card and what one drawn for its copies alone does, in
++    /// milliseconds (see `Renderer::card_costs`), to count a game frame's pictures by. (Each taken
++    /// for the dearest kind, 6.3 ms, 120 pictures a second were given up again and again where a
++    /// game frame's took 14 ms of 16.7 and none came late: 6.3 twice and 1.6, or 6.1 and 3.4.)
++    costs: Option<(f32, f32)>,
+     /// Behind, when the console would have shown the last game frame drawn as it came.
+     behind_due: Option<Instant>,
+ }
+@@ -1190,6 +1195,7 @@ impl Pace {
+             again_after: KEEPS_UP_AGAIN_AFTER,
+             probes: false,
+             redrawn: 1.0,
++            costs: None,
+             behind_due: None,
+             back_pictures: 4.0,
+             periods: Default::default(),
+@@ -1267,14 +1273,19 @@ impl Pace {
+         // Valley at 1080p, 4.5 ms a picture, kept the game at 60 frames a second and showed 136
+         // pictures a second with frames between, and was given up at three.)
+         let pictures = if self.probes { 2.0 + self.redrawn } else { 3.0 };
+-        let load = pictures * share;
++        let load = match self.costs {
++            Some((shown, unshown)) => (2.0 * f64::from(shown) + self.redrawn * f64::from(unshown)) / 1000.0 / self.steady_period(),
++            None => pictures * share,
++        };
++        // (Measured, not taken for as dear as the dearest, they need less room to spare.)
++        let most = if self.costs.is_some() { KEEPS_UP_MEASURED } else { KEEPS_UP };
+         // (Where a picture's cost, as measured behind, says little of what it costs drawing frames
+         // between, frames between are tried again after the wait whatever it says, and are not
+         // given up in the first game frames of the try: see `PROBE_SETTLE`. Not while traced,
+         // whose figures have their own margins.)
+         let probing = self.probes && self.back_pictures == 4.0 && load <= PROBE_MOST;
+         let settling = probing && !self.behind && self.since_turn < PROBE_SETTLE;
+-        let turn = !settling && if self.behind { probing || self.back_pictures * share < KEEPS_UP } else { load > KEEPS_UP };
++        let turn = !settling && if self.behind { probing || self.back_pictures * share < KEEPS_UP } else { load > most };
+         self.turning = if turn { self.turning + 1 } else { 0 };
+         // (Three pictures that take the whole time between game frames hold the game up at once;
+         // that they take most of it, as in Cosmic Cove's pool, 12.9 ms of 16.7, only if it stays so:
+@@ -1393,6 +1404,8 @@ const GAME_PERIOD: f64 = 1.0 / 60.0;
+ /// share of the time between game frames for this many game frames in a row, and taken up again
+ /// where four take less for this many ([`TRACED_BACK`], [`TRACED_SOME_BACK`] while path tracing).
+ const KEEPS_UP: f64 = 0.85;
++/// The same where each kind of picture is counted by its own cost (see [`Pace::costs`]).
++const KEEPS_UP_MEASURED: f64 = 0.97;
+ const FALLS_BEHIND_AFTER: u32 = 10;
+ /// Where three pictures take this share of the time between game frames, or more, it is given
+ /// up after [`FALLS_BEHIND_AFTER`] game frames; between that and [`KEEPS_UP`], after this many.
+@@ -1436,10 +1449,11 @@ const PROBE_MOST: f64 = 2.5;
  /// without rebuilding (the app passes it as `--android-env SB4_PACE_PROBES=1`).
  const PACE_PROBES_ENV: &str = "SB4_PACE_PROBES";
  
@@ -298,6 +423,37 @@ index cda4b6f..c9d2307 100644
  }
  
  /// What [`PACE_PROBES_ENV`] says: on, off, or nothing it knows.
+@@ -1724,6 +1738,7 @@ impl App {
+             self.pace.redrawn = 0.95 * self.pace.redrawn + 0.05 * f64::from(u8::from(redraw));
+             if shows(&frame) && !self.pace.split && !self.pace.fast && !self.in_vr {
+                 let cost = self.renderer.picture_cost();
++                self.pace.costs = self.renderer.card_costs().filter(|_| cfg!(ps5));
+                 match self.pace.keep_up(cost) {
+                     Some(true) if self.pace.traced_shown.is_some() && most < 2 => {
+                         eprintln!("[pace] path traced, and the screen shows one picture of a game frame: its frames are shown as they come")
+@@ -3329,6 +3344,22 @@ mod tests {
+         }
+     }
+ 
++    /// On a PS5 a game frame's pictures are counted by what each kind costs: 120 a second is kept
++    /// where they fit, though three of the dearest would not, and left where they do not.
++    #[test]
++    fn measured_costs_keep_frames_between_where_they_fit() {
++        let run = |costs, redrawn, dearest| {
++            let mut pace = Pace::new(true, None, None);
++            (pace.probes, pace.redrawn, pace.costs) = (true, redrawn, costs);
++            (0..400).find_map(|_| pace.keep_up(Some(dearest)))
++        };
++        assert_eq!(run(None, 1.0, 6.3), Some(true));
++        assert_eq!(run(Some((6.3, 1.6)), 1.0, 6.3), None);
++        assert_eq!(run(Some((5.8, 1.6)), 0.0, 7.3), None);
++        assert_eq!(run(Some((10.5, 2.5)), 0.0, 10.5), Some(true));
++        assert_eq!(run(Some((7.4, 1.8)), 1.0, 7.4), Some(true));
++    }
++
+     /// On a Mac, frames between come back after the wait behind whatever a picture cost then (a
+     /// card that lowered its clock), are kept through the first game frames of the try, and are
+     /// left again, with a longer wait, where they still do not fit.
 diff --git a/crates/render/src/window/sdl.rs b/crates/render/src/window/sdl.rs
 index 3af7861..fe27661 100644
 --- a/crates/render/src/window/sdl.rs
