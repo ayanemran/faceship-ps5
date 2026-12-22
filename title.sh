@@ -30,8 +30,9 @@ else
   export CC_x86_64_unknown_freebsd="$work/ps5-cc" AR_x86_64_unknown_freebsd="$sdk/bin/llvm-ar"
   [[ -d $game/code/table ]] || { mkdir -p "$game/code"; cp -r "$game/stand-in" "$game/code/table"; }
   (cd "$game" && cargo build "${opts[@]}" -p sb4-game-ps5)
-  # Rust's threads get their stacks from title/stacks.c.
+  # Rust's threads get their stacks from title/stacks.c; what it prints goes to title/output.c.
   "$sdk/bin/llvm-objcopy" --redefine-sym pthread_create=title_pthread_create \
+    --redefine-sym write=title_write --redefine-sym writev=title_writev \
     "$CARGO_TARGET_DIR/x86_64-unknown-freebsd/release/libfaceship.a" "$out/rust.a"
   rust="$out/rust.a"
 fi
@@ -42,7 +43,7 @@ cc -O2 -c "$here/shim.c" -o "$out/shim.o"
 cc -O2 -c "$here/title/libc.c" -o "$out/libc.o"
 objects=("$out/app_crt.o" "$out/shim.o" "$out/libc.o")
 if [[ $kind == game ]]; then
-  for f in stacks exit; do cc -O2 -c "$here/title/$f.c" -o "$out/$f.o"; objects+=("$out/$f.o"); done
+  for f in stacks exit output; do cc -O2 -c "$here/title/$f.c" -o "$out/$f.o"; objects+=("$out/$f.o"); done
   # FaceShip names some of the game's functions. The stand-in has none: each is a trap here.
   "$sdk/bin/llvm-nm" "$rust" 2>/dev/null | awk '$NF ~ /^(orig_)?fn_[0-9a-f]+$/ { if ($(NF-1) == "U") u[$NF]; else d[$NF] }
     END { print ".text"; for (n in u) if (!(n in d)) print ".globl " n "\n" n ": ud2" }' > "$out/no-game.s"

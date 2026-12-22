@@ -72,3 +72,13 @@ as a title, since a title has other memory limits and another sandbox.
   the driver take direct memory.
 - The screen test passed again at 60 frames a second.
 Steps 1 to 3 of `CLAUDE.md` are done. Next: step 4, FaceShip's own code.
+
+## FaceShip as a title, no game in it (PPSA96402), run 1, 2026-12-22
+- Ran its minute and closed without a crash: 3840x2160, about 600 submissions per log window.
+- Seen by the player: the changing colour, left stick (white box), gyro, touchpad slide and right stick
+  (pointer, red box), buttons, rumble. Sound not yet confirmed.
+- The touchpad's click reached FaceShip (it hides the pointer) but the settings menu did not open: the
+  menu's artwork is read from the game's files, and there are none here. Expected until step 5.
+- FaceShip's own messages were missing from the log: Rust writes to descriptor 2, which
+  `ps5_klog_capture_stderr` cannot redirect in a title. `title/output.c` now sends them to the system's
+  log and to `/data/faceship/game.log`. Not yet run.
