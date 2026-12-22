@@ -55,7 +55,7 @@ driver included. By hand, after `./setup.sh`, `./driver.sh setup` and `./driver.
 
 ```bash
 cd work/Faceship
-cargo build --release --ignore-rust-version -p sb4
+cargo +1.97.0 build --release --ignore-rust-version -p sb4
 target/release/sb4 extract "<your disc image>" --out extracted
 target/release/sb4 recompile extracted
 cd ../..

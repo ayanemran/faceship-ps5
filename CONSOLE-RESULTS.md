@@ -35,7 +35,7 @@
   - `game/app/src/main.rs:725`
   - `game/app/src/main.rs:1223`
 
-Next: steps 2 and 3 of `CLAUDE.md` (graphics driver, packaging as a title), then this probe again
+Next: the next steps (graphics driver, packaging as a title), then this probe again
 as a title, since a title has other memory limits and another sandbox.
 
 ## Graphics driver test, 2026-12-22: 153 passed, 1 failed (as an installed title, PPSA99014)
@@ -71,7 +71,7 @@ as a title, since a title has other memory limits and another sandbox.
 - Budgets at start: 418 MB flexible, 12268 MB direct (the largest free piece). Heap, guest memory and
   the driver take direct memory.
 - The screen test passed again at 60 frames a second.
-Steps 1 to 3 of `CLAUDE.md` are done. Next: step 4, FaceShip's own code.
+The driver and the packaging are done. Next: FaceShip's own code.
 
 ## FaceShip as a title, no game in it (PPSA96402), run 1, 2026-12-22
 - Ran its minute and closed without a crash: 3840x2160, about 600 submissions per log window.
