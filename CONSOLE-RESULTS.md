@@ -126,3 +126,9 @@ Steps 1 to 3 of `CLAUDE.md` are done. Next: step 4, FaceShip's own code.
   about 60 pictures, with 3 to 7 ms of graphics work each. Every slow second (37 to 52 shown) was one with
   FaceShip's fast-forward on (held L3, 4x, its default), which the player had taken for a sprint. Whether the
   opening with Bowser is slow without it is not certain: which scenes this run had is not known.
+
+## 120 Hz (2026-12-22, not yet run)
+- The title declares it (`attribute3` 524352, as PS5_MarioGalaxy and PS5_Vulkan's own 120 Hz title do); the
+  driver then takes 119.88 Hz if the TV does. `learn_screen` asks before the window is made. Only then does
+  FaceShip draw its pictures between the game's (interpolated from the game's own movements, not guessed from
+  the image as frame generation does; AMD's frame generation is a Windows file). At 59.94 Hz they stay off.

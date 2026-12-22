@@ -28,7 +28,7 @@ index cebeb91..20e4709 100644
  struct State {
      /// Host thread allowed to run guest code.
 diff --git a/crates/render/src/gpu.rs b/crates/render/src/gpu.rs
-index 22be856..c91e399 100644
+index 22be856..38f1ff3 100644
 --- a/crates/render/src/gpu.rs
 +++ b/crates/render/src/gpu.rs
 @@ -731,6 +731,9 @@ pub(crate) enum NativeWindow {
@@ -59,10 +59,39 @@ index 22be856..c91e399 100644
              #[cfg(target_os = "android")]
              NativeWindow::Android { window } => {
                  let info = vk::AndroidSurfaceCreateInfoKHR::default().window(window as *mut vk::ANativeWindow);
-@@ -791,6 +798,28 @@ impl NativeWindow {
+@@ -791,6 +798,57 @@ impl NativeWindow {
      }
  }
  
++/// Asks the driver how fast the screen shows pictures, which also settles it (119.88 Hz where the
++/// title declares it and the screen takes it), and tells `sb4_sdl`: before the window is made.
++#[cfg(ps5)]
++pub fn learn_screen() {
++    let learn = || -> Result<u32> {
++        // SAFETY: the driver is linked in; the instance is destroyed once it has answered.
++        unsafe {
++            let entry = load_vulkan()?.entry;
++            let extensions = [ash::khr::surface::NAME.as_ptr(), ash::khr::display::NAME.as_ptr()];
++            let instance = entry.create_instance(&vk::InstanceCreateInfo::default().enabled_extension_names(&extensions), None).map_err(vk_err("ask about the screen"))?;
++            let ask = || -> Result<u32> {
++                let displays = ash::khr::display::Instance::new(&entry, &instance);
++                let gpu = *instance.enumerate_physical_devices().map_err(vk_err("list GPUs"))?.first().ok_or("no GPU")?;
++                let display = displays.get_physical_device_display_properties(gpu).map_err(vk_err("list displays"))?.first().ok_or("no display")?.display;
++                let modes = displays.get_display_mode_properties(gpu, display).map_err(vk_err("list display modes"))?;
++                let (width, height) = sb4_sdl::ps5::SCREEN;
++                Ok(modes.iter().find(|m| m.parameters.visible_region == vk::Extent2D { width, height }).or(modes.first()).ok_or("no display mode")?.parameters.refresh_rate)
++            };
++            let answer = ask();
++            instance.destroy_instance(None);
++            answer
++        }
++    };
++    match learn() {
++        Ok(rate) => sb4_sdl::ps5::set_fast(rate > 100_000),
++        Err(e) => eprintln!("[render] the screen's speed is not known ({e}): taken for 60 Hz"),
++    }
++}
++
 +/// The surface of the PS5's screen, in the mode of the size the window says it has.
 +#[cfg(ps5)]
 +fn screen_surface(entry: &ash::Entry, instance: &ash::Instance) -> Result<vk::SurfaceKHR> {
@@ -88,7 +117,7 @@ index 22be856..c91e399 100644
  /// Where the Vulkan loader is looked for on macOS, in order: what the player names, beside the
  /// game, in the app's frameworks, in the Vulkan SDK, and where Homebrew puts it.
  #[cfg(target_os = "macos")]
-@@ -1010,7 +1039,16 @@ fn load_vulkan() -> Result<Loader> {
+@@ -1010,7 +1068,16 @@ fn load_vulkan() -> Result<Loader> {
          Ok(None) => {}
          Err(e) => eprintln!("[render] the custom Vulkan driver did not load ({e}): the system's is used"),
      }
@@ -106,8 +135,30 @@ index 22be856..c91e399 100644
      {
          let loader = if cfg!(windows) { "vulkan-1.dll" } else { "libvulkan.so.1" };
          unsafe { ash::Entry::load() }.map(|entry| Loader { entry }).map_err(|e| format!("the Vulkan loader ({loader}) is not available: {e}"))
+diff --git a/crates/render/src/lib.rs b/crates/render/src/lib.rs
+index 0337e1c..fc112d7 100644
+--- a/crates/render/src/lib.rs
++++ b/crates/render/src/lib.rs
+@@ -52,6 +52,17 @@ mod window;
+ 
+ pub use renderer::{Dump, PathTracing, Settings, shoot};
+ use sb4_gx::FrameSink;
++#[cfg(ps5)]
++pub use gpu::learn_screen;
++
++/// Whether the screen has room for pictures between the game's own. On a PS5 at 59.94 Hz it shows
++/// as many as the game makes: one drawn between two took a game frame's place, and the game waited.
++pub fn room_between() -> bool {
++    #[cfg(ps5)]
++    return sb4_sdl::ps5::fast();
++    #[cfg(not(ps5))]
++    true
++}
+ 
+ /// The renderer's settings as the game starts with them when nothing else is said, for the
+ /// examples that open a window or a layer of their own (`gpu_probe`, `window_smoke`).
 diff --git a/crates/render/src/window/mod.rs b/crates/render/src/window/mod.rs
-index cda4b6f..b86279a 100644
+index cda4b6f..f05619b 100644
 --- a/crates/render/src/window/mod.rs
 +++ b/crates/render/src/window/mod.rs
 @@ -935,7 +935,7 @@ impl Menu {
@@ -115,7 +166,7 @@ index cda4b6f..b86279a 100644
          // Dumped frames are the game's own, whatever the settings say; and with frame
          // generation, the swapchain makes the pictures between.
 -        if now.frame_interpolation != was.frame_interpolation && !self.dumping {
-+        if now.frame_interpolation != was.frame_interpolation && !self.dumping && !cfg!(ps5) {
++        if now.frame_interpolation != was.frame_interpolation && !self.dumping && crate::room_between() {
              pace.interpolate = now.frame_interpolation && !renderer.generates_frames();
              pace.left_to_generation = now.frame_interpolation && renderer.generates_frames();
          }
@@ -308,10 +359,10 @@ index 89f44df..37dde68 100644
      /// A string SDL hands out (UTF-8), as text; none for null. Only for pointers SDL itself
 diff --git a/crates/sdl/src/ps5.rs b/crates/sdl/src/ps5.rs
 new file mode 100644
-index 0000000..e2820e6
+index 0000000..63effde
 --- /dev/null
 +++ b/crates/sdl/src/ps5.rs
-@@ -0,0 +1,681 @@
+@@ -0,0 +1,690 @@
 +//! The PlayStation 5 has no SDL. Every SDL function the program looks up by name is answered here
 +//! (see [`find`]): one screen-sized window, the controllers through scePad, sound through
 +//! sceAudioOut. What a console has no use for (a mouse, a cursor, moving a window) does nothing.
@@ -428,18 +479,27 @@ index 0000000..e2820e6
 +/// Handed out by pointer, never written.
 +struct Shared<T>(T);
 +unsafe impl<T> Sync for Shared<T> {}
-+static MODE: Shared<DisplayMode> = Shared(DisplayMode {
++const fn mode(numerator: c_int) -> DisplayMode { DisplayMode {
 +    display: DISPLAY,
 +    format: 0,
 +    w: SCREEN.0 as c_int,
 +    h: SCREEN.1 as c_int,
 +    pixel_density: 1.0,
-+    refresh_rate: 60_000.0 / 1001.0,
-+    refresh_rate_numerator: 60_000,
++    refresh_rate: numerator as f32 / 1001.0,
++    refresh_rate_numerator: numerator,
 +    refresh_rate_denominator: 1001,
 +    internal: std::ptr::null_mut(),
-+});
-+static MODES: Shared<[*const DisplayMode; 2]> = Shared([&MODE.0, std::ptr::null()]);
++} }
++/// The screen at 59.94 Hz and at 119.88 Hz.
++static MODE: Shared<[DisplayMode; 2]> = Shared([mode(60_000), mode(120_000)]);
++static MODES: Shared<[[*const DisplayMode; 2]; 2]> = Shared([[&MODE.0[0], std::ptr::null()], [&MODE.0[1], std::ptr::null()]]);
++/// Whether the screen shows at 119.88 Hz (see [`set_fast`]).
++static FAST: AtomicBool = AtomicBool::new(false);
++
++/// Told by the renderer, which asks the driver, before the window is made.
++pub fn set_fast(fast: bool) { FAST.store(fast, Ordering::Relaxed) }
++/// Whether the screen shows more pictures than the game makes.
++pub fn fast() -> bool { FAST.load(Ordering::Relaxed) }
 +static DISPLAYS: [u32; 2] = [DISPLAY, 0];
 +
 +extern "C" fn create_window(_: *const c_char, _: c_int, _: c_int, _: u64) -> *mut c_void { (&raw const WINDOW).cast_mut().cast() }
@@ -473,17 +533,17 @@ index 0000000..e2820e6
 +}
 +/// The menus are read from a sofa, at 4K: twice their size on a desk.
 +extern "C" fn content_scale(_: u32) -> f32 { 2.0 }
-+extern "C" fn display_mode(_: u32) -> *const DisplayMode { &MODE.0 }
++extern "C" fn display_mode(_: u32) -> *const DisplayMode { &MODE.0[fast() as usize] }
 +unsafe extern "C" fn display_modes(_: u32, count: *mut c_int) -> *mut *const DisplayMode {
 +    if !count.is_null() {
 +        // SAFETY: the caller's number.
 +        unsafe { *count = 1 };
 +    }
-+    MODES.0.as_ptr().cast_mut()
++    MODES.0[fast() as usize].as_ptr().cast_mut()
 +}
 +unsafe extern "C" fn closest_mode(_: u32, _: c_int, _: c_int, _: f32, _: bool, mode: *mut DisplayMode) -> bool {
 +    // SAFETY: the caller's structure.
-+    unsafe { *mode = MODE.0 };
++    unsafe { *mode = MODE.0[fast() as usize] };
 +    true
 +}
 +extern "C" fn video_driver() -> *const c_char { c"ps5".as_ptr() }
@@ -994,7 +1054,7 @@ index 0000000..e2820e6
 +    true
 +}
 diff --git a/crates/settings/src/lib.rs b/crates/settings/src/lib.rs
-index 3043fb2..685799f 100644
+index 3043fb2..1fdbe99 100644
 --- a/crates/settings/src/lib.rs
 +++ b/crates/settings/src/lib.rs
 @@ -906,7 +906,7 @@ impl Default for FramerateCap {
@@ -1006,17 +1066,6 @@ index 3043fb2..685799f 100644
      }
  }
  
-@@ -1463,7 +1463,9 @@ impl Default for GraphicsSettings {
-             texture_pack: false,
-             texture_pack_folder: None,
-             dump_textures: false,
--            frame_interpolation: true,
-+            // The PS5 shows 60 pictures a second, as many as the game makes: one drawn between them
-+            // takes the place of a game frame, and the game waits (45 of 60 were seen).
-+            frame_interpolation: !cfg!(ps5),
-             performance_overlay: PerformanceOverlay::Off,
-             path_tracing: false,
-             path_tracing_bounces: 2,
 diff --git a/crates/xr/src/loader.rs b/crates/xr/src/loader.rs
 index ce5e83e..77cf6af 100644
 --- a/crates/xr/src/loader.rs
@@ -1045,7 +1094,7 @@ index 05d82d2..a050995 100644
  default-members = ["app"]
  
 diff --git a/game/app/src/main.rs b/game/app/src/main.rs
-index d2b2e19..efa7bcd 100644
+index d2b2e19..2cbea62 100644
 --- a/game/app/src/main.rs
 +++ b/game/app/src/main.rs
 @@ -7,6 +7,8 @@ extern crate sb4_runtime;
@@ -1087,14 +1136,12 @@ index d2b2e19..efa7bcd 100644
          if let Some(launcher) = self.from_launcher.filter(|&launcher| process_runs(launcher)) {
              eprintln!("restarting: the launcher starts the game again");
              // Everything is on disk (`before_exit` came before): the launcher need not wait for
-@@ -1937,7 +1944,9 @@ fn main() -> ExitCode {
+@@ -1937,7 +1944,7 @@ fn main() -> ExitCode {
                  anisotropy: settings.graphics.anisotropy,
                  texture_filter: settings.graphics.texture_filter,
                  msaa: settings.graphics.msaa,
 -                interpolate: settings.graphics.frame_interpolation,
-+                // (Not on a PS5, whatever is chosen: its screen shows 60 a second, as many as the game
-+                // makes, and a picture between two would hold the game up.)
-+                interpolate: settings.graphics.frame_interpolation && !cfg!(ps5),
++                interpolate: settings.graphics.frame_interpolation && sb4_render::room_between(),
                  frame_cap: settings.graphics.framerate_cap,
                  frame_cap_custom: settings.graphics.framerate_custom,
                  hd_pack: hd_pack.as_ref().map(|(dir, _)| dir.clone()),
@@ -1115,10 +1162,10 @@ index 03a35ce..945ca30 100644
          return;
 diff --git a/game/app/src/ps5.rs b/game/app/src/ps5.rs
 new file mode 100644
-index 0000000..4e462cd
+index 0000000..fce5b7f
 --- /dev/null
 +++ b/game/app/src/ps5.rs
-@@ -0,0 +1,241 @@
+@@ -0,0 +1,244 @@
 +//! The game as a PlayStation 5 title: a static library whose C `main` the title's start-up code
 +//! calls. Everything the player keeps is in one folder ([`HOME`]). Built with no copy of the game
 +//! (the stand-in code), it shows a test of the picture, the sound and the controllers instead.
@@ -1191,7 +1238,10 @@ index 0000000..4e462cd
 +    for end in ["", ".game.csv", ".samples.csv", ".slow.csv", ".thread.csv"] {
 +        let _ = std::fs::rename(format!("{HOME}/frames.csv{end}"), format!("{HOME}/frames-before.csv{end}"));
 +    }
-+    let run = || if sb4_code::FUNCTIONS.is_empty() { test() } else { super::main() };
++    let run = || if sb4_code::FUNCTIONS.is_empty() { test() } else {
++        sb4_render::learn_screen();
++        super::main()
++    };
 +    let ended = std::thread::Builder::new().name("window".into()).stack_size(STACK).spawn(run).map(|thread| thread.join());
 +    match ended {
 +        Ok(Ok(code)) if code == ExitCode::SUCCESS => 0,
