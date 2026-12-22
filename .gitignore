@@ -1,0 +1,12 @@
+# Downloads and build output
+/work/
+*.o
+*.elf
+# Never commit anything made from the disc, or a built title
+game/code/
+extracted/
+*.iso
+*.wbfs
+*.rvz
+eboot.bin
+PPSA*/

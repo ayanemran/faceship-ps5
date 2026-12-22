@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Sets up the PS5 build of FaceShip (Ubuntu 24.04, WSL2 is fine). Safe to run again.
+# Needs: git curl unzip python3 clang-18 lld-18 llvm-18 build-essential, and rustup.
+set -euo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd); work="$here/work"; mkdir -p "$work"
+export RUSTUP_TOOLCHAIN=${FACESHIP_TOOLCHAIN:-1.97.0}
+FACESHIP_COMMIT=3aef36597dd2618f7b76915c980397f8a84993f1
+
+if ! rustc --version >/dev/null 2>&1 || [[ ! -d $(rustc --print sysroot)/lib/rustlib/src/rust/library ]]; then
+  rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal -c rust-src
+fi
+# std does not compile for FreeBSD 11's 32-bit inode numbers (the PS5's form). One cast mends it.
+# This changes the toolchain's own copy of std's source; only -Z build-std builds use it.
+std="$(rustc --print sysroot)/lib/rustlib/src/rust/library/std/src/sys/fs/unix.rs"
+sed -i 's/d_ino: (\*entry_ptr)\.d_fileno,/d_ino: (*entry_ptr).d_fileno as u64,/' "$std"
+grep -q 'd_fileno as u64' "$std" || { echo "std's source is not as expected: $std" >&2; exit 1; }
+
+if [[ ! -d $work/ps5-payload-sdk ]]; then
+  curl -fL -o "$work/sdk.zip" https://github.com/ps5-payload-dev/sdk/releases/latest/download/ps5-payload-sdk.zip
+  unzip -q "$work/sdk.zip" -d "$work"
+fi
+if [[ ! -d $work/Faceship ]]; then
+  git clone -q https://github.com/tangerineturtle1/Faceship "$work/Faceship"
+  git -C "$work/Faceship" checkout -q -b ps5 "$FACESHIP_COMMIT"
+  git -C "$work/Faceship" apply "$here/patches/"*.patch
+fi
+"$work/ps5-payload-sdk/bin/prospero-clang" -O2 -c "$here/shim.c" -o "$here/shim.o"
+echo "Ready. Next: ./build.sh probe"
