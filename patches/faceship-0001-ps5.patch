@@ -1,3 +1,140 @@
+diff --git a/crates/audio/src/sdl.rs b/crates/audio/src/sdl.rs
+index b4002d7..16a139a 100644
+--- a/crates/audio/src/sdl.rs
++++ b/crates/audio/src/sdl.rs
+@@ -71,7 +71,11 @@ impl Playing {
+         }
+         // Hushed with the game's sound: the remote's fades with its own short ramp.
+         let heard = if shared.hushed.load(Ordering::Relaxed) { 0.0 } else { 1.0 };
+-        for speaker in &shared.speakers {
++        for (_remote, speaker) in shared.speakers.iter().enumerate() {
++            #[cfg(ps5)]
++            if in_hand::plays(_remote) {
++                continue;
++            }
+             speaker.lock().unwrap_or_else(|e| e.into_inner()).mix_into(frames, self.rate, shared.effects() * shared.volume() * heard);
+         }
+         if self.feeder.gaps != gaps {
+@@ -227,6 +231,93 @@ impl Stream {
+     }
+ }
+ 
++/// The Wii Remotes' sounds from the speakers of the controllers in the players' hands, on the PS5:
++/// a thread for each, since each speaker takes sound at its own pace. Where a controller's speaker
++/// is not to be had, or not wanted, its remote's sounds are in the TV's.
++#[cfg(ps5)]
++mod in_hand {
++    use super::*;
++    use crate::output::REMOTES;
++    use sb4_sdl::ps5::{PAD_GRAIN, PAD_RATE, PadSound, pad_sound_wanted};
++    use std::sync::atomic::AtomicBool;
++
++    /// Louder than in the TV's sound (`speaker::LEVEL`), where it is one of many: here it is alone,
++    /// on a small speaker. The loudest comes to about 0.8 of full scale.
++    const LOUDER: f32 = 3.0;
++    /// How long silence is played after a sound, before the speaker is left alone.
++    const TAIL: Duration = Duration::from_millis(300);
++    /// How often a quiet remote is looked at, and a speaker that was refused asked for again.
++    const LOOK: Duration = Duration::from_millis(4);
++    const AGAIN: Duration = Duration::from_secs(2);
++
++    static PLAYS: [AtomicBool; REMOTES] = [const { AtomicBool::new(false) }; REMOTES];
++
++    /// Whether remote `remote`'s sounds come from its player's controller.
++    pub fn plays(remote: usize) -> bool {
++        PLAYS[remote].load(Ordering::Relaxed)
++    }
++
++    pub fn start(shared: &Arc<Shared>) {
++        for remote in 0..REMOTES {
++            let shared = shared.clone();
++            if let Err(e) = std::thread::Builder::new().name(format!("pad-speaker-{remote}")).spawn(move || play(&shared, remote)) {
++                eprintln!("[audio] no thread for a controller's speaker: {e}");
++            }
++        }
++    }
++
++    fn play(shared: &Shared, remote: usize) {
++        let mut pad: Option<PadSound> = None;
++        let mut refused = 0;
++        let mut heard = Instant::now();
++        while !shared.stop.load(Ordering::Relaxed) {
++            if !pad_sound_wanted() || pad.as_ref().is_some_and(|pad| !pad.there()) {
++                PLAYS[remote].store(false, Ordering::Relaxed);
++                pad = None;
++                std::thread::sleep(NAP);
++                if !pad_sound_wanted() {
++                    continue;
++                }
++            }
++            let Some(open) = &mut pad else {
++                match PadSound::open(remote) {
++                    Ok(opened) => pad = Some(opened),
++                    Err(e) => {
++                        if e != 0 && e != refused {
++                            eprintln!("[audio] player {}: the controller's speaker was refused ({e:#010x}); the remote's sounds stay in the TV's", remote + 1);
++                        }
++                        refused = e;
++                        std::thread::sleep(AGAIN);
++                    }
++                }
++                continue;
++            };
++            PLAYS[remote].store(true, Ordering::Relaxed);
++            let mut frames: [Frame; PAD_GRAIN] = [[0.0; 2]; PAD_GRAIN];
++            {
++                let mut speaker = shared.speakers[remote].lock().unwrap_or_else(|e| e.into_inner());
++                if !speaker.quiet() {
++                    heard = Instant::now();
++                    let hushed = shared.hushed.load(Ordering::Relaxed);
++                    let volume = if hushed { 0.0 } else { shared.effects() * shared.volume() * LOUDER };
++                    speaker.mix_into(&mut frames, PAD_RATE, volume);
++                }
++            }
++            if heard.elapsed() > TAIL {
++                std::thread::sleep(LOOK);
++                continue;
++            }
++            if let Err(e) = open.play(&frames.map(|frame| frame[0])) {
++                eprintln!("[audio] player {}: the controller's speaker stopped ({e:#010x})", remote + 1);
++                PLAYS[remote].store(false, Ordering::Relaxed);
++                pad = None;
++                std::thread::sleep(AGAIN);
++            }
++        }
++        PLAYS[remote].store(false, Ordering::Relaxed);
++    }
++}
++
+ /// The audio thread: opens the device, reports the outcome on `ready`, then plays until asked
+ /// to stop, opening a device again when it goes.
+ pub fn run(shared: Arc<Shared>, settings: Settings, ready: Sender<Result<String, String>>) {
+@@ -234,6 +325,8 @@ pub fn run(shared: Arc<Shared>, settings: Settings, ready: Sender<Result<String,
+         let _ = ready.send(Err(e));
+         return;
+     }
++    #[cfg(ps5)]
++    in_hand::start(&shared);
+     let mut ready = Some(ready);
+     // The stream to go on with, when one is open already.
+     let mut next: Option<Stream> = None;
+diff --git a/crates/audio/src/speaker.rs b/crates/audio/src/speaker.rs
+index b75f9f6..90928ce 100644
+--- a/crates/audio/src/speaker.rs
++++ b/crates/audio/src/speaker.rs
+@@ -145,6 +145,12 @@ impl Speaker {
+         self.queue.len()
+     }
+ 
++    /// Nothing is playing or waiting to.
++    #[cfg(ps5)]
++    pub fn quiet(&self) -> bool {
++        !self.playing && self.queue.is_empty()
++    }
++
+     /// Drops what is waiting (the remote's speaker was switched off or muted); what has been
+     /// taken in plays out, a few milliseconds of it, and ends there.
+     pub fn clear(&mut self) {
 diff --git a/crates/hw/src/crash.rs b/crates/hw/src/crash.rs
 index a953a96..f42729d 100644
 --- a/crates/hw/src/crash.rs
@@ -27,6 +164,19 @@ index cebeb91..20e4709 100644
  
  struct State {
      /// Host thread allowed to run guest code.
+diff --git a/crates/input/src/lib.rs b/crates/input/src/lib.rs
+index c91bc3b..aaa04fd 100644
+--- a/crates/input/src/lib.rs
++++ b/crates/input/src/lib.rs
+@@ -1161,6 +1161,8 @@ impl Host {
+         // can play them; and the thumb drawn across its trackpad, or the pointer gliding on after
+         // it, ticks under the thumb, where there are haptics (a Steam Controller has both).
+         pad_speaker::set_wanted(self.settings.pad_speaker);
++        #[cfg(ps5)]
++        sb4_sdl::ps5::want_pad_sound(self.settings.pad_speaker);
+         #[cfg(not(test))]
+         if let Some(Pads { others: Others::Sdl(sdl), .. }) = self.pads.as_ref() {
+             let name = self.tracker.pad_name().filter(|_| self.tracker.on_gamepad() && !self.real_leads());
 diff --git a/crates/look/src/hdr.rs b/crates/look/src/hdr.rs
 index a6f6f3b..32c6139 100644
 --- a/crates/look/src/hdr.rs
@@ -61,6 +211,35 @@ index a6f6f3b..32c6139 100644
  mod platform {
      pub fn screen(_device: &str) -> Option<super::Screen> {
          None
+diff --git a/crates/look/src/settings.rs b/crates/look/src/settings.rs
+index 47070fc..11e74b6 100644
+--- a/crates/look/src/settings.rs
++++ b/crates/look/src/settings.rs
+@@ -2371,7 +2371,7 @@ impl Pages<'_> {
+         rows.note(
+             ui,
+             cx,
+-            "A Steam Controller plays the sounds of the Wii Remote's speaker from its grips, as the remote did in your hand, instead of from the PC's speakers.",
++            if cfg!(ps5) { "The controller plays the sounds of the Wii Remote's speaker from its own, as the remote did in your hand, instead of from the TV." } else { "A Steam Controller plays the sounds of the Wii Remote's speaker from its grips, as the remote did in your hand, instead of from the PC's speakers." },
+             color::DIM,
+         );
+         rows.space(8.0);
+diff --git a/crates/look/src/words.rs b/crates/look/src/words.rs
+index 1e9c171..d790822 100644
+--- a/crates/look/src/words.rs
++++ b/crates/look/src/words.rs
+@@ -971,6 +971,11 @@ pub const WORDS: &[(&str, &str, &str)] = &[
+     // Controls.
+     ("Invert stick pointer up and down", "Pointeur au stick inversé", "Puntero del stick invertido"),
+     ("Wii Remote speaker", "Haut-parleur de la Wiimote", "Altavoz del mando de Wii"),
++    (
++        "The controller plays the sounds of the Wii Remote's speaker from its own, as the remote did in your hand, instead of from the TV.",
++        "La manette joue les sons du haut-parleur de la Wiimote dans le sien, comme la Wiimote dans votre main, au lieu de la télé.",
++        "El mando reproduce los sonidos del altavoz del mando de Wii en el suyo, como el mando en tu mano, en vez de en la tele.",
++    ),
+     (
+         "A Steam Controller plays the sounds of the Wii Remote's speaker from its grips, as the remote did in your hand, instead of from the PC's speakers.",
+         "Une manette Steam Controller joue les sons du haut-parleur de la Wiimote dans ses poignées, comme la Wiimote dans votre main, au lieu des haut-parleurs du PC.",
 diff --git a/crates/render/src/gpu.rs b/crates/render/src/gpu.rs
 index 22be856..38f1ff3 100644
 --- a/crates/render/src/gpu.rs
@@ -643,10 +822,10 @@ index 89f44df..37dde68 100644
      /// A string SDL hands out (UTF-8), as text; none for null. Only for pointers SDL itself
 diff --git a/crates/sdl/src/ps5.rs b/crates/sdl/src/ps5.rs
 new file mode 100644
-index 0000000..63effde
+index 0000000..4d88e66
 --- /dev/null
 +++ b/crates/sdl/src/ps5.rs
-@@ -0,0 +1,690 @@
+@@ -0,0 +1,764 @@
 +//! The PlayStation 5 has no SDL. Every SDL function the program looks up by name is answered here
 +//! (see [`find`]): one screen-sized window, the controllers through scePad, sound through
 +//! sceAudioOut. What a console has no use for (a mouse, a cursor, moving a window) does nothing.
@@ -1329,6 +1508,80 @@ index 0000000..63effde
 +    }
 +}
 +extern "C" fn sound_device(_: *mut c_void) -> u32 { SOUND_DEVICE }
++
++// The controllers' own speakers, for the Wii Remotes' sounds (`sb4_audio::sdl`).
++
++/// The console's kind of sound port that is a controller's speaker.
++const PORT_CONTROLLER: i32 = 4;
++const S16_MONO: u32 = 0;
++/// Frames a controller's speaker takes at a time, at [`PAD_RATE`].
++pub const PAD_GRAIN: usize = GRAIN;
++pub const PAD_RATE: u32 = RATE;
++static PAD_SOUND_WANTED: AtomicBool = AtomicBool::new(true);
++
++/// Whether the player wants the remotes' sounds from the controllers (a setting).
++pub fn want_pad_sound(wanted: bool) { PAD_SOUND_WANTED.store(wanted, Ordering::Relaxed) }
++pub fn pad_sound_wanted() -> bool { PAD_SOUND_WANTED.load(Ordering::Relaxed) }
++
++#[repr(align(64))]
++struct PadGrain([i16; PAD_GRAIN * 2]);
++
++/// The speaker of one player's controller. Only the thread that opened it plays on it.
++pub struct PadSound {
++    player: usize,
++    user: i32,
++    port: i32,
++    channels: usize,
++    /// In turn, so that the one the console was last given is left as it is.
++    grains: Box<[PadGrain; 2]>,
++    turn: usize,
++}
++impl PadSound {
++    /// The speaker of player `player`'s controller (0 the first), or the console's refusal; 0 where
++    /// there is no controller yet.
++    pub fn open(player: usize) -> Result<PadSound, c_int> {
++        let user = PadSound::user_of(player).ok_or(0)?;
++        // SAFETY: plain calls.
++        unsafe {
++            let started = sceAudioOutInit();
++            if started < 0 && started != ALREADY_STARTED {
++                return Err(started);
++            }
++            let mut refused = 0;
++            for (format, channels) in [(S16_MONO, 1), (S16_STEREO, 2)] {
++                let port = sceAudioOutOpen(user, PORT_CONTROLLER, 0, PAD_GRAIN as u32, PAD_RATE, format);
++                if port >= 0 {
++                    say!("[audio] player {}: the remote's sounds from the controller's speaker ({channels} channel)", player + 1);
++                    return Ok(PadSound { player, user, port, channels, grains: Box::new([const { PadGrain([0; PAD_GRAIN * 2]) }; 2]), turn: 0 });
++                }
++                refused = port;
++            }
++            Err(refused)
++        }
++    }
++    fn user_of(player: usize) -> Option<i32> { lock(&PADS).players.get(player).filter(|p| p.handle >= 0).map(|p| p.user) }
++
++    /// The same player still has the controller.
++    pub fn there(&self) -> bool { PadSound::user_of(self.player) == Some(self.user) }
++
++    /// Plays one grain, waiting until the console has room for it.
++    pub fn play(&mut self, sound: &[f32; PAD_GRAIN]) -> Result<(), c_int> {
++        self.turn ^= 1;
++        let grain = &mut self.grains[self.turn];
++        for (out, v) in grain.0.chunks_exact_mut(self.channels).zip(sound) {
++            out.fill((v.clamp(-1.0, 1.0) * 32767.0) as i16);
++        }
++        // SAFETY: a whole grain.
++        let said = unsafe { sceAudioOutOutput(self.port, grain.0.as_ptr().cast()) };
++        if said < 0 { Err(said) } else { Ok(()) }
++    }
++}
++impl Drop for PadSound {
++    fn drop(&mut self) {
++        // SAFETY: this one's port, let go of once.
++        unsafe { sceAudioOutClose(self.port) };
++    }
++}
 +unsafe extern "C" fn sound_put(stream: *mut c_void, samples: *const c_void, bytes: c_int) -> bool {
 +    // SAFETY: called by the stream's own thread, from the callback, with that many bytes of sound.
 +    unsafe {
