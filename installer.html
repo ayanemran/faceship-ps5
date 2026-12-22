@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>FaceShip for PS5</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f5f6f9,#12151d);--card:light-dark(#fff,#1b202b);--line:light-dark(#d5d9e2,#343b4a);--dim:light-dark(#5a6272,#a3abbb);--go:light-dark(#1d5fd0,#6ea4ff);--on:light-dark(#fff,#0d1420);--bad:light-dark(#b3261e,#ff9d94);--ok:light-dark(#1b7a3d,#74d695)}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);font:16px/1.5 system-ui,sans-serif}
+main{max-width:660px;margin:0 auto;padding:40px 20px}
+h1{font-size:28px;line-height:1.2;margin:0 0 6px}p{margin:0}.dim{color:var(--dim);font-size:14px}
+section,fieldset{margin:28px 0 0;padding:0;border:0}h2,legend{font-size:16px;font-weight:600;margin:0 0 6px;padding:0}
+.row{display:flex;gap:8px}input[type=text]{flex:1;min-width:0;font:inherit;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:inherit}
+button{font:inherit;padding:9px 16px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:inherit;cursor:pointer}
+button.go{background:var(--go);border-color:var(--go);color:var(--on);font-weight:600;padding:11px 28px}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--go);outline-offset:2px}
+label.pick{display:block;padding:4px 0}label.pick input{margin:0 8px 0 0}
+#error{color:var(--bad)}#done{color:var(--ok)}#error,#done{margin-top:20px;font-weight:600;overflow-wrap:anywhere}
+ol{list-style:none;margin:0;padding:0}li{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--line)}
+li.waiting{color:var(--dim)}li.running{font-weight:600}li.done span:last-child{color:var(--ok)}li.failed span:last-child{color:var(--bad)}
+pre{height:260px;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+summary{cursor:pointer;margin-top:16px}
+dialog{width:min(620px,92vw);height:min(560px,85vh);padding:20px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:inherit}
+dialog[open]{display:flex;flex-direction:column;gap:12px}dialog::backdrop{background:#0008}
+#list{flex:1;overflow:auto;border:1px solid var(--line);border-radius:8px}#list button{display:block;width:100%;text-align:left;border:0;border-radius:0;padding:8px 12px;overflow-wrap:anywhere}#list button:hover{background:var(--bg)}
+#drives{display:flex;flex-wrap:wrap;gap:6px}#drives button{padding:4px 10px;font-size:14px}.end{justify-content:flex-end}
+</style>
+<main>
+<h1>FaceShip for PS5</h1>
+<p class="dim">Builds Super Mario Galaxy 2 for your PS5 from your own disc image. The game's files stay on this PC and your console.</p>
+<form id="form">
+<section><h2><label for="image">Your disc image</label></h2>
+<div class="row"><input type="text" id="image" placeholder="Super Mario Galaxy 2.rvz" spellcheck="false"><button type="button" data-pick="image">Browse</button></div>
+<p class="dim">An RVZ file. Dolphin can make one from an ISO or WBFS file. Only the USA version has been tried on a PS5.</p></section>
+<fieldset><legend>HD textures</legend>
+<label class="pick"><input type="radio" name="hd" value="no" checked>No, the game's own</label>
+<label class="pick"><input type="radio" name="hd" value="have">Yes, from the pack FaceShip made on my PC</label>
+<div class="row" id="packrow" hidden><input type="text" id="pack" aria-label="HD texture pack folder" placeholder="The folder hd\pack in your PC's FaceShip" spellcheck="false"><button type="button" data-pick="pack">Browse</button></div>
+<label class="pick" id="make" hidden><input type="radio" name="hd" value="make">Yes, make them now with my graphics card</label></fieldset>
+<section><h2><label for="console">Your PS5's address</label></h2>
+<div class="row"><input type="text" id="console" placeholder="192.168.1.20" spellcheck="false" autocomplete="off"></div>
+<p class="dim">The PS5 must be jailbroken, with kstuff-lite, ShadowMountPlus and ftpsrv running. Leave this empty to build only.</p></section>
+<section class="row"><button class="go" id="go">Build</button><button type="button" id="stop" hidden>Stop</button></section>
+</form>
+<p id="error" role="alert" hidden></p><p id="done" role="status" hidden></p>
+<section id="progress" hidden><h2>Progress</h2><ol id="steps"></ol><details><summary>Details</summary><pre id="log"></pre></details></section>
+</main>
+<dialog id="files" aria-label="Choose"><div id="drives"></div><p class="dim" id="at" style="overflow-wrap:anywhere"></p><div id="list"></div>
+<div class="row end"><button id="cancel">Cancel</button><button class="go" id="use">Use this folder</button></div></dialog>
+<script>
+const $=i=>document.getElementById(i),key=new URLSearchParams(location.search).get("key");
+const words={waiting:"",running:"Working…",done:"Done",failed:"Stopped"};
+async function ask(path,body={}){let r;try{r=await fetch(path,{method:"POST",headers:{"X-Key":key},body:JSON.stringify(body)})}catch{throw Error("The installer was closed. Open it again.")}
+ const j=await r.json();if(!r.ok)throw Error(j.error);return j}
+const tell=(id,t)=>{$(id).textContent=t;$(id).hidden=!t};
+const hd=()=>document.querySelector("[name=hd]:checked").value;
+const packrow=()=>$("packrow").hidden=hd()!="have";
+let timer;
+function show(s){clearTimeout(timer);$("progress").hidden=!s.steps.length;$("go").disabled=s.running;$("stop").hidden=!s.running;
+ $("steps").replaceChildren(...s.steps.map(x=>{const li=document.createElement("li"),a=document.createElement("span"),b=document.createElement("span");li.className=x.state;a.textContent=x.name;b.textContent=x.state=="done"&&x.seconds>59?`Done in ${Math.round(x.seconds/60)} min`:words[x.state];li.append(a,b);return li}));
+ const l=$("log"),low=l.scrollHeight-l.scrollTop-l.clientHeight<40;l.textContent=s.log.join("\n");if(low)l.scrollTop=l.scrollHeight;
+ tell("error",s.error);tell("done",s.done);if(s.running)timer=setTimeout(poll,1000)}
+async function poll(){try{show(await ask("/state"))}catch(e){tell("error",e.message)}}
+$("form").onsubmit=async e=>{e.preventDefault();tell("error","");tell("done","");try{show(await ask("/build",{image:$("image").value,hd:hd(),pack:$("pack").value,console:$("console").value}))}catch(x){tell("error",x.message)}};
+$("stop").onclick=()=>ask("/stop").then(show,x=>tell("error",x.message));
+document.querySelectorAll("[name=hd]").forEach(r=>r.onchange=packrow);
+let target,here;
+async function open(at){let b;try{b=await ask("/browse",{at,folders:target=="pack"})}catch(x){$("at").textContent=x.message;return}
+ here=b.at;$("at").textContent=b.at;$("use").hidden=target!="pack";
+ const button=(t,f)=>{const n=document.createElement("button");n.textContent=t;n.onclick=f;return n};
+ $("drives").replaceChildren(...b.drives.map(d=>button(/^\/mnt\/.$/.test(d)?d.at(-1).toUpperCase()+":":d,()=>open(d))));
+ $("list").replaceChildren(button("↑ Up a folder",()=>open(b.up)),...b.entries.map(e=>button((e.folder?"📁 ":"")+e.name,()=>e.folder?open(e.path):choose(e.path))));$("list").scrollTop=0}
+function choose(p){$(target).value=p;$("files").close()}
+$("use").onclick=()=>choose(here);$("cancel").onclick=()=>$("files").close();
+document.querySelectorAll("[data-pick]").forEach(b=>b.onclick=()=>{target=b.dataset.pick;$("files").showModal();open($(target).value)});
+ask("/begin").then(b=>{for(const k of["image","pack","console"])$(k).value=b[k];$("make").hidden=!b.can_make;const r=document.querySelector(`[name=hd][value="${b.hd||"no"}"]`);if(r&&(b.hd!="make"||b.can_make))r.checked=true;packrow();poll()},e=>tell("error",e.message));
+</script>
+</html>

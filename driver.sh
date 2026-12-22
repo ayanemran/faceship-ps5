@@ -3,6 +3,7 @@
 # driver.sh setup   : fetch the three projects at tested versions, and the host tools
 # driver.sh release : the driver without debug checks, which the game will use
 # driver.sh debug   : the driver with checks, which the test title uses
+# driver.sh runtime : two small pieces every title needs (the title's libc, the tool that signs it)
 # driver.sh title   : the test title, to work/PS5_Vulkan/dist/PPSA99014
 # driver.sh payloads: fetch the console programs a title needs, to work/payloads
 set -euo pipefail
@@ -60,6 +61,12 @@ patch_mesa() {
 }
 fetch() { [[ -d $work/$1 ]] || git clone -q ${2:-} "https://github.com/mihawk-99/$1" "$work/$1"; }
 
+runtime() {
+  cd "$vk"
+  [[ -f runtime/libc.prx ]] || bash tools/rebuild-libc.sh
+  [[ -x build/host/ps5-native-tool ]] || { mkdir -p build/host; cp build/runtime-shim/ps5-native-tool build/host/; }
+}
+
 case ${1:-} in
   setup)
     fetch PS5_Vulkan & fetch PS5_PayloadSDK & fetch PS5_Mesa --filter=blob:none & wait
@@ -70,10 +77,9 @@ case ${1:-} in
     (cd "$vk" && bash tools/setup-native-dependencies.sh)
     host_tools; echo "Ready. Next: ./driver.sh release" ;;
   release|debug) use_host_tools; patch_mesa; cd "$vk"; bash tools/build-radv.sh "$1" ;;
+  runtime) runtime ;;
   title)
-    cd "$vk"
-    [[ -f runtime/libc.prx ]] || bash tools/rebuild-libc.sh
-    [[ -x build/host/ps5-native-tool ]] || { mkdir -p build/host; cp build/runtime-shim/ps5-native-tool build/host/; }
+    runtime
     RADV_ARCHIVE="$vk/.deps/native/radv/lib/libvulkan_radeon.ps5.a" bash tools/build-radv-title.sh ;;
   payloads)
     mkdir -p "$work/payloads"; cd "$work/payloads"
@@ -86,5 +92,5 @@ kstuff.elf ab9a6cb4d3b1daf139d4d646e402b1cf569071acd64599c936d7a3a6164dc779 Echo
 shadowmountplus.elf 8755172ec9bef1bff5453ea75606e0caf7c41b5963f94f5a1087e7e8c6d9b1bd drakmor/ShadowMountPlus/releases/download/1.7beta12/shadowmountplus.elf
 LIST
     ;;
-  *) echo "usage: driver.sh setup|release|debug|title|payloads" >&2; exit 2 ;;
+  *) echo "usage: driver.sh setup|release|debug|runtime|title|payloads" >&2; exit 2 ;;
 esac

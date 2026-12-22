@@ -10,3 +10,4 @@ extracted/
 *.rvz
 eboot.bin
 PPSA*/
+__pycache__/

@@ -1,0 +1,3 @@
+# The scripts run in Linux, also when this folder was fetched on Windows.
+* text=auto eol=lf
+*.bat text eol=crlf

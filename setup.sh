@@ -19,10 +19,18 @@ if [[ ! -d $work/ps5-payload-sdk ]]; then
   curl -fL -o "$work/sdk.zip" https://github.com/ps5-payload-dev/sdk/releases/latest/download/ps5-payload-sdk.zip
   unzip -q "$work/sdk.zip" -d "$work"
 fi
+# A copy this script made follows the kit's patch when that changes. One without the mark is
+# someone's own to work in, and is left alone.
+patch_now=$(cat "$here/patches/"*.patch | sha256sum | cut -d ' ' -f 1); mark="$work/.faceship-patch"
 if [[ ! -d $work/Faceship ]]; then
-  git clone -q https://github.com/tangerineturtle1/Faceship "$work/Faceship"
-  git -C "$work/Faceship" checkout -q -b ps5 "$FACESHIP_COMMIT"
-  git -C "$work/Faceship" apply "$here/patches/"*.patch
+  rm -rf "$work/Faceship.new"
+  git clone -q https://github.com/tangerineturtle1/Faceship "$work/Faceship.new"
+  git -C "$work/Faceship.new" checkout -q -b ps5 "$FACESHIP_COMMIT"
+  git -C "$work/Faceship.new" apply "$here/patches/"*.patch
+  mv "$work/Faceship.new" "$work/Faceship"; echo "$patch_now" > "$mark"
+elif [[ -f $mark && $(<"$mark") != "$patch_now" ]]; then
+  git -C "$work/Faceship" reset -q --hard "$FACESHIP_COMMIT"; git -C "$work/Faceship" clean -fdq
+  git -C "$work/Faceship" apply "$here/patches/"*.patch; echo "$patch_now" > "$mark"
 fi
 "$work/ps5-payload-sdk/bin/prospero-clang" -O2 -c "$here/shim.c" -o "$here/shim.o"
 echo "Ready. Next: ./build.sh probe"
