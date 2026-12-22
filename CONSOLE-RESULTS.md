@@ -100,3 +100,7 @@ Steps 1 to 3 of `CLAUDE.md` are done. Next: step 4, FaceShip's own code.
   having back if 120 Hz output works. Not yet run.
 - Titles PPSA99014 and PPSA96401 deleted from the console at the player's wish; `./driver.sh title` and
   `./title.sh test` make them again.
+
+## FaceShip as a title, no game in it, run 4 (no pictures between), 2026-12-22
+- 0 failed, clean close. 2400 game pictures in 40.04 s (59.94 a second, as they should be), each drawn once;
+  no sound gaps. Full speed with FSR to 4K, with nothing but the test's boxes to draw.
