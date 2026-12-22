@@ -39,7 +39,7 @@ dialog[open]{display:flex;flex-direction:column;gap:12px}dialog::backdrop{backgr
 <label class="pick" data-for="faceship"><input type="radio" name="hd" value="yes">Yes, the ones my PC's FaceShip made</label>
 <label class="pick" data-for="disc"><input type="radio" name="hd" value="have">Yes, from a finished pack</label>
 <div class="row" id="packrow" hidden><input type="text" id="pack" aria-label="HD texture pack folder" placeholder="The folder hd\pack" spellcheck="false"><button type="button" data-pick="pack">Browse</button></div>
-<label class="pick" id="make" hidden><input type="radio" name="hd" value="make">Yes, make them now with my graphics card</label>
+<label class="pick" id="make" hidden><input type="radio" name="hd" value="make">Yes, make them now with my graphics card (about 50 minutes on a fast one)</label>
 <label class="pick"><input type="radio" name="hd" value="no" checked>No, the game's own</label></fieldset>
 <section><h2><label for="console">Your PS5's address</label></h2>
 <div class="row"><input type="text" id="console" placeholder="192.168.1.20" spellcheck="false" autocomplete="off"></div>
@@ -58,8 +58,8 @@ async function ask(path,body={}){let r;try{r=await fetch(path,{method:"POST",hea
  const j=await r.json();if(!r.ok)throw Error(j.error);return j}
 const tell=(id,t)=>{$(id).textContent=t;$(id).hidden=!t};
 const picked=n=>document.querySelector(`[name=${n}]:checked`).value,choice=(n,v)=>document.querySelector(`[name=${n}][value="${v}"]`);
-let canMake=false;
-function fit(){const from=picked("source");document.querySelectorAll("[data-for]").forEach(x=>x.hidden=x.dataset.for!=from);$("make").hidden=from!="disc"||!canMake;
+let canMake=false,onWindows=false;
+function fit(){const from=picked("source");document.querySelectorAll("[data-for]").forEach(x=>x.hidden=x.dataset.for!=from);$("make").hidden=!canMake||from!="disc"&&!onWindows;
  if(choice("hd",picked("hd")).closest("label").hidden)choice("hd","no").checked=true;$("packrow").hidden=picked("hd")!="have"}
 let timer;
 function show(s){clearTimeout(timer);$("progress").hidden=!s.steps.length;$("go").disabled=s.running;$("stop").hidden=!s.running;
@@ -80,6 +80,6 @@ function choose(p){$(target).value=p;$("files").close()}
 $("use").onclick=()=>choose(here);$("cancel").onclick=()=>$("files").close();
 document.querySelectorAll("[data-pick]").forEach(b=>b.onclick=async()=>{target=b.dataset.pick;b.disabled=true;let p=null;try{p=(await ask("/pick",{what:target})).path}catch(x){tell("error",x.message);return}finally{b.disabled=false}
  if(p)$(target).value=p;else if(p===null){$("files").showModal();open($(target).value)}});
-ask("/begin").then(b=>{canMake=b.can_make;for(const k of["image","faceship","pack","console"])$(k).value=b[k];for(const n of["source","hd"]){const r=b[n]&&choice(n,b[n]);if(r)r.checked=true}fit();poll()},e=>tell("error",e.message));
+ask("/begin").then(b=>{canMake=b.can_make;onWindows=!!b.windows;if(onWindows)setInterval(()=>ask("/state").catch(()=>{}),5000);for(const k of["image","faceship","pack","console"])$(k).value=b[k];for(const n of["source","hd"]){const r=b[n]&&choice(n,b[n]);if(r)r.checked=true}fit();poll()},e=>tell("error",e.message));
 </script>
 </html>

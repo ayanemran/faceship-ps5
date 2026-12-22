@@ -1,0 +1,23 @@
+[package]
+name = "faceship-ps5-installer"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Builds FaceShip for the PS5 on Windows, from the player's own copy of the game"
+
+[workspace]
+
+[[bin]]
+name = "FaceShip-PS5-Installer"
+path = "src/main.rs"
+
+[dependencies]
+flate2 = "1"
+serde_json = "1"
+sha2 = "0.10"
+tar = { version = "0.4", default-features = false }
+
+[profile.release]
+opt-level = 2
+strip = true
+panic = "unwind"

@@ -1,0 +1,7 @@
+[
+    ("rustc-1.97.0-x86_64-pc-windows-gnu.tar.gz", "89e84758d7ff252b89ab7fafcf58a206b518f2b108fcba734d613063b5808e97"),
+    ("rust-std-1.97.0-x86_64-pc-windows-gnu.tar.gz", "7ef19232b379616509007c7a8db45c4ee7031c22d9614fa2b7f18b2a30ff85fa"),
+    ("cargo-1.97.0-x86_64-pc-windows-gnu.tar.gz", "185e765dffbd514cd42fcf16e7ee4e48dac3bef4dc1e9ad2b4c8ebf70934513a"),
+    ("rust-mingw-1.97.0-x86_64-pc-windows-gnu.tar.gz", "1586eaf262170e2bbe36adaac88a0b80e669f93fa5d8de9673ddcc298a2d5281"),
+    ("rust-src-1.97.0.tar.gz", "a8dba32958f18b01ce3afb04ca2f6e68e611e2172b3e2525278c0ff5b1ae4543"),
+]

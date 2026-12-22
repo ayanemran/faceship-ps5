@@ -69,10 +69,12 @@ also=; [[ $kind == test ]] || also=_exit
 for n in $names; do radv_link_flags+=("--defsym=$n=title_$n"); done
 radv_link_flags+=(--version-script "$out/local.map")
 [[ $kind == test ]] || radv_link_flags+=(--defsym=_exit=title_exit --wrap=exit --defsym=__wrap_exit=title_exit)
-"$sdk/bin/prospero-lld" "${radv_linker_script[@]}" --eh-frame-hdr "${radv_link_flags[@]}" \
-  --version-script "$native/app-symbols.map" --exclude-libs=ALL -e _start -o "$out/pie.elf" \
-  "${objects[@]}" "$rust" "$out/libSceAgc.so" "$out/libSceAgcDriver.so" \
-  --error-limit=60 "${radv_link_inputs[@]}" --as-needed "$sdk"/target/lib/*.so
+link=("${radv_linker_script[@]}" --eh-frame-hdr "${radv_link_flags[@]}"
+  --version-script "$native/app-symbols.map" --exclude-libs=ALL -e _start -o "$out/pie.elf"
+  "${objects[@]}" "$rust" "$out/libSceAgc.so" "$out/libSceAgcDriver.so"
+  --error-limit=60 "${radv_link_inputs[@]}" --as-needed "$sdk"/target/lib/*.so)
+printf '%s\n' "${link[@]}" > "$out/link.args"  # for windows/make-kit.sh
+"$sdk/bin/prospero-lld" "${link[@]}"
 
 # Two libraries link here but give a title nothing, so a call into them would jump to address 0.
 missing=$(comm -23 \
