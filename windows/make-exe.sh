@@ -32,7 +32,11 @@ printf '%s\n' '.globl _fltused' '.globl __chkstk' '.globl pack_block_c' .data '_
 (cd "$ship/tools/hd-pack" && CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_RUSTFLAGS="$flags -L native=$stubs -C link-arg=$stubs/names.o" \
   CARGO_TARGET_DIR="$work/target-windows-hd" "${build[@]}")
 
+# What makes the home screen's pictures from the player's files.
+(cd "$here/title/art" && CARGO_TARGET_DIR="$work/target-windows-art" "${build[@]}")
+
 kit="$work/windows-kit"
+"$bin/llvm-strip" -o "$kit/ps5-art.exe" "$work/target-windows-art/$T/release/ps5-art.exe"
 "$bin/llvm-strip" -o "$kit/sb4.exe" "$work/target-windows/$T/release/sb4.exe"
 "$bin/llvm-strip" -o "$kit/sb4-hd-pack.exe" "$work/target-windows-hd/$T/release/sb4-hd-pack.exe"
 

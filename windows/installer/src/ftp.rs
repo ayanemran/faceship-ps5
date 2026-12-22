@@ -173,8 +173,12 @@ pub fn playing(ftp: &mut Ftp) -> bool {
 
 /// The title: each file under another name first, then in the old one's place; the program last.
 pub fn title(ftp: &mut Ftp, folder: &Path, say: &dyn Fn(String), stopped: &dyn Fn() -> bool) -> Done<()> {
-    for name in ["sce_module/libc.prx", "sce_sys/icon0.png", "eboot.bin", "sce_sys/param.json"] {
+    for name in ["sce_module/libc.prx", "sce_sys/icon0.png", "sce_sys/pic0.dds", "sce_sys/pic1.dds", "eboot.bin", "sce_sys/param.json"] {
         let file = folder.join(name);
+        // (Without the backgrounds where they could not be made: see `Build::art`.)
+        if name.ends_with(".dds") && !file.is_file() {
+            continue;
+        }
         let size = std::fs::metadata(&file).map_err(|e| format!("{}: {e}", file.display()))?.len();
         let to = format!("/data/homebrew/{TITLE}/{name}");
         let (at, last) = to.rsplit_once('/').unwrap();

@@ -237,8 +237,9 @@ impl Builder {
                 match id {
                     "tools" => self.tools(),
                     "disc" => self.disc(plan),
-                    "build" => self.build(),
-                    "hd" => self.hd(plan),
+                    "build" => self.build().and_then(|()| self.art(plan)),
+                    // (The pictures again: sharper with the textures just made.)
+                    "hd" => self.hd(plan).and_then(|()| self.art(plan)),
                     _ => self.send(plan),
                 }
             };
@@ -428,6 +429,19 @@ impl Builder {
         }
         fs::rename(out.join("eboot.bin"), title.join("eboot.bin")).map_err(at(&title))?;
         remove(&out)
+    }
+
+    /// The home screen's icon and background, from the player's own game files. The title keeps the
+    /// kit's plain icon where they cannot be made.
+    fn art(&self, plan: &Plan) -> Done<()> {
+        let (game, to) = (self.game(plan).to_string_lossy().into_owned(), self.title().join("sce_sys").to_string_lossy().into_owned());
+        let pack = plan.hd.as_ref().filter(|p| p.join("pack.toml").is_file()).map(|p| p.to_string_lossy().into_owned());
+        let args: Vec<&str> = [Some(&game), Some(&to), pack.as_ref()].into_iter().flatten().map(String::as_str).collect();
+        match self.run(&self.home.join("kit/ps5-art.exe"), &args, &self.home, &[]) {
+            Err(e) if e != STOPPED => self.say("The title keeps its plain icon.".into()),
+            other => return other,
+        }
+        Ok(())
     }
 
     fn hd(&self, plan: &Plan) -> Done<()> {

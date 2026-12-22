@@ -152,12 +152,16 @@ class Build:
             plan["hd"], folder = None, SHIP / "hd/pack"
         elif hd != "no":
             raise Stop("Choose whether you want HD textures.")
+        game = image if image.is_dir() else SHIP / "extracted"
+        plan["build"] = (game, folder or "")  # (the home screen's pictures are made from these)
+        if "hd" in plan:
+            plan["hd"] = (game, folder)
         if console.strip():
             console = console.strip()
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*", console):
                 raise Stop("The PS5's address looks like 192.168.1.20.")
             self.reach(console)
-            plan["send"] = (console, image if image.is_dir() else SHIP / "extracted", folder)
+            plan["send"] = (console, game, folder)
         if not (WORK / "PS5_Mesa").is_dir() and shutil.disk_usage(HERE).free < 25 << 30:
             raise Stop("The build needs about 25 GB of free space.")
         return plan
@@ -232,11 +236,14 @@ class Build:
         shutil.rmtree(out, ignore_errors=True)
         new.rename(out)
 
-    def do_build(self, _):
-        self.run("bash", "title.sh", "game")
+    def do_build(self, made_from):
+        game, pack = made_from
+        self.run("bash", "title.sh", "game", env={"FACESHIP_GAME": str(game), "FACESHIP_HD": str(pack)})
 
-    def do_hd(self, _):
+    def do_hd(self, made_from):
+        game, pack = made_from
         self.run(SHIP / "target/release/sb4", "hd-pack", cwd=SHIP)
+        self.run("bash", "title/art.sh", TITLE, game, pack)  # again: sharper with the textures just made
 
     def do_send(self, where):
         console, game, pack = where

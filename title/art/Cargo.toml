@@ -1,0 +1,12 @@
+[package]
+name = "ps5-art"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "The title's pictures for the PS5's home screen, from the player's own game files"
+
+[workspace]
+
+[dependencies]
+sb4-assets = { path = "../../work/Faceship/crates/assets" }
+sb4-formats = { path = "../../work/Faceship/crates/formats" }

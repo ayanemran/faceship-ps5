@@ -91,4 +91,8 @@ app="$work/dist/$id"; rm -rf "$app"; mkdir -p "$app/sce_sys" "$app/sce_module"
 "$tool" self --inspect --file "$app/eboot.bin"
 cp "$about/sce_sys/param.json" "$app/sce_sys/"; python3 "$here/title/icon.py" "$app/sce_sys/icon0.png"
 (cd "$vk/runtime" && sha256sum --check --strict --quiet libc.prx.sha256); cp "$vk/runtime/libc.prx" "$app/sce_module/"
+if [[ $kind == game ]]; then
+  game=${FACESHIP_GAME:-$work/Faceship/extracted}
+  "$here/title/art.sh" "$app" "$game" "${FACESHIP_HD:-$(dirname "$game")/hd/pack}"
+fi
 echo "built $app"

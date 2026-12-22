@@ -28,7 +28,7 @@ Tested on one PS5 (firmware 13.20) with the USA version:
    one takes about 50 minutes.
 3. Type your PS5's address (Settings, Network, View Connection Status) and press **Build**. The first build takes a few
    minutes, later ones much less.
-4. Start FaceShip from the PS5's home screen.
+4. Start FaceShip from the PS5's home screen. Its icon and background are made from your own copy of the game too.
 
 Close the game on the PS5 before you build again. Leave the address empty to build only: the finished game is then in
 `%LOCALAPPDATA%\FaceShip-PS5\PPSA96402`, to be copied to `/data/homebrew` on the console. Everything the installer keeps is in
@@ -40,6 +40,9 @@ Please do not share the finished game: it is made from your disc.
 - Pressing the touchpad opens FaceShip's settings.
 - Your saves, settings and textures are in `/data/faceship` on the PS5.
 - For 120 fps, set 120 Hz Output to Automatic in the PS5's Screen and Video settings.
+
+If the home screen still shows an older icon after an update, delete FaceShip's tile there and let ShadowMountPlus add it
+again. Your saves are kept: they are in `/data/faceship`.
 
 ## Known limits
 - The European and Japanese versions have not been tried on a PS5.
