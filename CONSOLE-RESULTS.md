@@ -141,10 +141,18 @@ Steps 1 to 3 of `CLAUDE.md` are done. Next: step 4, FaceShip's own code.
   (none below, but the few with fast-forward), about 4 ms of graphics work a picture, no sound gaps, never
   gave up its pictures between. HD textures, FSR Quality to 4K. Longer play at 120 not yet measured.
 
-## HDR, 2026-12-22, not yet run
+## HDR, 2026-12-22: refused, switched off for now
 
 - The driver offers a second picture format, 10-bit HDR10 (`patches/ps5-mesa`): VideoOut's 0x8100070400000000, blue
   in the low bits, as wiliwili's PS5 port registers it. FaceShip's own HDR does the rest. If the console refuses it,
   the driver registers the buffers as SDR (wrong colours, but a picture) and says so in the log.
 - Automatic max brightness is the console's own HDR adjustment (`sceSystemServiceGetHdrToneMapLuminance`).
 - Reported by others with HDR: a base PS5 froze at times on closing a game with an extra display buffer.
+- Run 1: `HDR10 framebuffers refused: 0x80290003`; the SDR fallback showed the 10-bit pixels as garish patches.
+  Likely cause: `attribute` in param.json is 0. Others (EVO Player, Jelly5) got this same code until they set its bit
+  0x20000000 (536870912), "supports HDR". Not yet tried here. The TV then stays in HDR for the whole session.
+- Pictures took about 10 ms of graphics work instead of 4 (17-22 in some seconds), so play was at 60 or below.
+  Remote Play was in use too, so which of the two costs it is not known. 120 needs under 8.3.
+- The console's HDR adjustment says 3095 nits for a small part and for the whole picture.
+- `hdr = false` set in the console's `settings.toml`; the build stays (its SDR path is as before, not re-run).
+- Next: set the bit, run on the TV without streaming, compare the timings; if HDR itself costs it, try FSR Balanced.
