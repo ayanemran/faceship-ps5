@@ -1032,7 +1032,7 @@ index 05d82d2..a050995 100644
  default-members = ["app"]
  
 diff --git a/game/app/src/main.rs b/game/app/src/main.rs
-index d2b2e19..e5078ec 100644
+index d2b2e19..ed3d343 100644
 --- a/game/app/src/main.rs
 +++ b/game/app/src/main.rs
 @@ -7,6 +7,8 @@ extern crate sb4_runtime;
@@ -1064,6 +1064,16 @@ index d2b2e19..e5078ec 100644
      std::env::args().skip(1).collect()
  }
  
+@@ -1209,6 +1213,9 @@ impl sb4_render::MenuHost for MenuHost {
+         if cfg!(target_os = "android") {
+             return sb4_settings::RESTART_EXIT_CODE;
+         }
++        #[cfg(ps5)]
++        return ps5::restart();
++        #[cfg_attr(ps5, allow(unreachable_code))]
+         if let Some(launcher) = self.from_launcher.filter(|&launcher| process_runs(launcher)) {
+             eprintln!("restarting: the launcher starts the game again");
+             // Everything is on disk (`before_exit` came before): the launcher need not wait for
 diff --git a/game/app/src/presence.rs b/game/app/src/presence.rs
 index 03a35ce..945ca30 100644
 --- a/game/app/src/presence.rs
@@ -1081,10 +1091,10 @@ index 03a35ce..945ca30 100644
          return;
 diff --git a/game/app/src/ps5.rs b/game/app/src/ps5.rs
 new file mode 100644
-index 0000000..528ccae
+index 0000000..53ac024
 --- /dev/null
 +++ b/game/app/src/ps5.rs
-@@ -0,0 +1,225 @@
+@@ -0,0 +1,237 @@
 +//! The game as a PlayStation 5 title: a static library whose C `main` the title's start-up code
 +//! calls. Everything the player keeps is in one folder ([`HOME`]). Built with no copy of the game
 +//! (the stand-in code), it shows a test of the picture, the sound and the controllers instead.
@@ -1106,6 +1116,18 @@ index 0000000..528ccae
 +    fn ps5_klog_capture_stderr(prefix: *const c_char) -> c_int;
 +    fn sceSystemServiceHideSplashScreen() -> c_int;
 +    fn sceKernelAvailableFlexibleMemorySize(available: *mut usize) -> c_int;
++}
++
++/// The title is opened again as soon as this one has ended (`title/exit.c` in the kit): a title may
++/// start no other program.
++pub fn restart() -> i32 {
++    unsafe extern "C" {
++        fn title_restart();
++    }
++    eprintln!("restarting: the title opens again");
++    // SAFETY: it sets a flag that the end of the title reads.
++    unsafe { title_restart() };
++    0
 +}
 +
 +fn more_options() -> Vec<String> {

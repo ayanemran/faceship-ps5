@@ -104,3 +104,11 @@ Steps 1 to 3 of `CLAUDE.md` are done. Next: step 4, FaceShip's own code.
 ## FaceShip as a title, no game in it, run 4 (no pictures between), 2026-12-22
 - 0 failed, clean close. 2400 game pictures in 40.04 s (59.94 a second, as they should be), each drawn once;
   no sound gaps. Full speed with FSR to 4K, with nothing but the test's boxes to draw.
+
+## The real game (PPSA96402, SB4E01), first runs, 2026-12-22
+- **It boots.** The game's own code starts, finds sound and controller and goes on through its screens; first
+  picture after half a second. Run 1 drew at 3840x2160 with 4x MSAA, run 2 at 2560x1440 with FSR 3.1 to 4K.
+- The settings menu opens now that the game's files are there, and its settings are kept (`settings.toml`).
+- Its Restart failed: FaceShip starts a second copy of itself, which a title may not. It now asks the console to
+  open the same title again (`title_restart` in `title/exit.c`). Not yet run.
+- Speed, picture faults and saving: not yet known.
