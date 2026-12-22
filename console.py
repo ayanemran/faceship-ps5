@@ -13,7 +13,7 @@ SERVICES = {"program loader": 9021, "system log": 3232, "file transfer": 2121}
 OURS = re.compile(r"\[(radv-smoke|faceship)[]:]")
 STARTS = re.compile(r"\] (RADV smoke|FaceShip title) test starts")
 ENDS = re.compile(r"\] (RADV smoke|FaceShip title) test ends")
-DEATH = re.compile(r"fatal signal|GPU_FAULT|gpu fault|App Crash|exited on signal", re.I)
+DEATH = re.compile(r"fatal signal|GPU_FAULT|gpu fault|App Crash|eboot\.bin\).*exited on signal", re.I)
 
 
 def check(host):

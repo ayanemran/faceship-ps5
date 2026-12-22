@@ -4,6 +4,7 @@ use std::ffi::{c_char, c_int, CString};
 use std::io::Write;
 #[path = "../../probe/src/tests.rs"]
 mod tests;
+mod memory;
 mod screen;
 
 extern "C" {
@@ -30,7 +31,12 @@ pub extern "C" fn main(_argc: c_int, _argv: *const *const c_char) -> c_int {
     say(format!("splash screen dismissed: {hidden}"));
     let _ = tests::FOLDER.set("/app0/faceship-probe");
     std::panic::set_hook(Box::new(|_| {}));
-    let mut failed = tests::run(&tests::TESTS, &mut say);
+    say(format!("info: memory: {}", memory::budgets()));
+    // The payload's guest memory test uses mmap, which a title is refused.
+    let mut list = tests::TESTS;
+    for t in &mut list { if t.0 == "guest memory" { t.1 = &memory::guest_memory; } }
+    let mut failed = tests::run(&list, &mut say);
+    say(format!("info: memory: {}", memory::budgets()));
     // Where saves and settings could go; not a failure either way.
     for dir in ["/data", "/app0", "/download0", "/temp0", "/savedata0"] {
         let file = format!("{dir}/faceship-write-test");

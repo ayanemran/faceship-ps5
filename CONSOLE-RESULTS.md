@@ -52,3 +52,14 @@ as a title, since a title has other memory limits and another sandbox.
   records the same signal inside libkernel during `exit()` (PS5_Vulkan docs/HARDWARE_FINDINGS.md).
   Our title must close another way, or it will show this screen each time.
 - Only the debug build has run; the release build (for the game) has not.
+
+## Rust title, run 1, 2026-12-22: 1 of 9 failed (installed title, PPSA96401)
+- Rust drew through ash and the release RADV: 3840x2160, 510 frames in 8.47 s at 59.94 Hz. The owner
+  saw red, green, blue and the fade.
+- It closed with no error screen, by `sceSystemServiceLoadExec("exit")`. The log then shows
+  SceSysCore.elf ending on signal 12: that is the system's helper, not the title.
+- Panics, clock, hashing, files, threads and a 2048 MB heap pass as in the payload.
+- FAIL guest memory: `mmap` of 4 GB with PROT_NONE gives ENOMEM. A title's mmaps come out of its
+  flexible budget (448 MB by the SDK fork's docs). FaceShip's mem.rs reserves 1 GB, not the 4 GB
+  tested so far; that would be refused too. The SDK's `ps5_vrange_reserve` is the way (run 2).
+- A title can write in /data, /app0 and /download0 here. /temp0 and /savedata0 do not exist.
