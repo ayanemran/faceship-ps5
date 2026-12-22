@@ -158,7 +158,7 @@ index 0337e1c..fc112d7 100644
  /// The renderer's settings as the game starts with them when nothing else is said, for the
  /// examples that open a window or a layer of their own (`gpu_probe`, `window_smoke`).
 diff --git a/crates/render/src/window/mod.rs b/crates/render/src/window/mod.rs
-index cda4b6f..f05619b 100644
+index cda4b6f..c9d2307 100644
 --- a/crates/render/src/window/mod.rs
 +++ b/crates/render/src/window/mod.rs
 @@ -935,7 +935,7 @@ impl Menu {
@@ -170,6 +170,20 @@ index cda4b6f..f05619b 100644
              pace.interpolate = now.frame_interpolation && !renderer.generates_frames();
              pace.left_to_generation = now.frame_interpolation && renderer.generates_frames();
          }
+@@ -1436,10 +1436,11 @@ const PROBE_MOST: f64 = 2.5;
+ /// without rebuilding (the app passes it as `--android-env SB4_PACE_PROBES=1`).
+ const PACE_PROBES_ENV: &str = "SB4_PACE_PROBES";
+ 
+-/// Whether frames between are probed for (see [`PROBE_SETTLE`]): on a Mac and on Linux; on
++/// Whether frames between are probed for (see [`PROBE_SETTLE`]): on a Mac, on Linux and on a PS5
++/// (where they were left at game frame 370, 6 ms a picture as the title came, for good); on
+ /// Android only where `switch` (from [`PACE_PROBES_ENV`]) says so, off until measured there.
+ fn pace_probes(switch: Option<&str>) -> bool {
+-    if cfg!(target_os = "android") { probes_switch(switch).unwrap_or(false) } else { cfg!(any(target_os = "macos", target_os = "linux")) }
++    if cfg!(target_os = "android") { probes_switch(switch).unwrap_or(false) } else { cfg!(any(target_os = "macos", target_os = "linux", ps5)) }
+ }
+ 
+ /// What [`PACE_PROBES_ENV`] says: on, off, or nothing it knows.
 diff --git a/crates/render/src/window/sdl.rs b/crates/render/src/window/sdl.rs
 index 3af7861..fe27661 100644
 --- a/crates/render/src/window/sdl.rs
