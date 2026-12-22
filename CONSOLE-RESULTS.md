@@ -191,3 +191,5 @@ The driver and the packaging are done. Next: FaceShip's own code.
 - Run 14, with the new count: **"works beautifully, steady 120 fps"**. From second 53 on, no drop by the rule until the game was
   closed (239 s), besides a few single seconds at 60 to 110. Before that it was at 60 for seconds 3 to 8 and 21 to 51:
   10.6 to 12.7 ms a picture, really too much for 120. Which scenes those were is not known (likely the title and menus).
+- Saves load after the game is closed and opened again. The home screen shows the icon and background made from the disc, once
+  the tile was deleted and ShadowMountPlus had added it again; `/data/faceship` was left as it was.
