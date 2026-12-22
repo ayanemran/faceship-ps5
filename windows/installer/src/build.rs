@@ -52,6 +52,7 @@ struct Plan {
 
 pub struct Builder {
     home: PathBuf,
+    updated: bool,
     now: Mutex<Now>,
 }
 
@@ -81,8 +82,22 @@ fn faceship_folder(text: &str) -> Done<PathBuf> {
 }
 
 impl Builder {
-    pub fn new(home: PathBuf) -> Builder {
-        Builder { home, now: Mutex::default() }
+    pub fn new(home: PathBuf, updated: bool) -> Builder {
+        Builder { home, updated, now: Mutex::default() }
+    }
+
+    /// Puts a newer installer in this one's place; never while it builds.
+    pub fn update(&self) -> Done<()> {
+        {
+            let mut n = self.now.lock().unwrap();
+            if n.running {
+                return Err("Wait until the build is done, or stop it first.".into());
+            }
+            n.running = true;
+        }
+        let result = crate::update::install(&self.home);
+        self.now.lock().unwrap().running = false;
+        result
     }
 
     pub fn running(&self) -> bool {
@@ -111,7 +126,7 @@ impl Builder {
 
     pub fn begin(&self) -> Value {
         let s = self.saved();
-        let mut out = json!({"can_make": true, "windows": true});
+        let mut out = json!({"can_make": true, "windows": true, "version": crate::update::VERSION, "updated": self.updated});
         for k in ["source", "image", "faceship", "hd", "pack", "console"] {
             out[k] = json!(s[k].as_str().unwrap_or(""));
         }

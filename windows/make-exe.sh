@@ -4,8 +4,9 @@
 # FaceShip's source with this kit's patch, the graphics driver and tools; nothing made from the disc.
 set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd); work="$here/work"; ship="$work/Faceship"
-"$here/windows/make-kit.sh"
-bin="$work/llvm-mingw-20260616-ucrt-ubuntu-22.04-x86_64/bin"; T=x86_64-pc-windows-gnullvm; stubs="$work/windows-tool/ispc"
+# (FACESHIP_PARTS=1: with the ready-made parts of parts.sh get, so without the driver and the disc.)
+[[ -n ${FACESHIP_PARTS:-} ]] || "$here/windows/make-kit.sh"
+source "$here/windows/mingw.sh"; bin="$work/$MINGW/bin"; T=x86_64-pc-windows-gnullvm; stubs="$work/windows-tool/ispc"; mkdir -p "$stubs"
 export RUSTUP_TOOLCHAIN=${FACESHIP_TOOLCHAIN:-1.97.0} PATH="$HOME/.cargo/bin:$bin:$PATH"
 rustup target add "$T" 2>/dev/null
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER="$bin/x86_64-w64-mingw32-clang"
@@ -43,10 +44,8 @@ kit="$work/windows-kit"
 # The licences of what is inside: the texts each project and crate brings.
 lic="$kit/licenses"; mkdir -p "$lic"; crates=$(ls -d "$HOME"/.cargo/registry/src/*/ | head -1)
 cp "$here/LICENSE" "$lic/GPL-3.0.txt"; cp "$here/CREDITS.md" "$lic/"
-cp "$work/PS5_Mesa/docs/license.rst" "$lic/Mesa.txt"; cp "$work/PS5_Mesa/licenses/MIT" "$lic/Mesa-MIT.txt"
-cp "$work/PS5_Vulkan/NOTICE.md" "$lic/PS5_Vulkan-NOTICE.md"; cp "$bin/../LICENSE.TXT" "$lic/LLVM.txt"
+cp "$bin/../LICENSE.TXT" "$lic/LLVM.txt"
 cp "$bin/../x86_64-w64-mingw32/share/mingw32/COPYING.MinGW-w64-runtime.txt" "$lic/MinGW-w64-runtime.txt"
-cp "$work"/PS5_Vulkan/.deps/native/zlib/zlib-*/LICENSE "$lic/zlib.txt"
 cp "$crates"bzip2-sys-*/bzip2-*/LICENSE "$lic/bzip2.txt"; cp "$crates"liblzma-sys-*/xz/COPYING.0BSD "$lic/liblzma.txt"
 sed -n '1,/^[^/]/p' "$ship/crates/render/shaders/fsr.wgsl" > "$lic/FSR.txt"
 for d in "$ship" "$ship/tools/hd-pack" "$here/windows/installer"; do

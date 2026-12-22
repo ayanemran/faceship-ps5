@@ -5,15 +5,9 @@
 set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd); work="$here/work"; vk="$work/PS5_Vulkan"
 sdk="$vk/.deps/native/ps5-payload-sdk"; native="$vk/tooling/native"; kit="$work/windows-kit"; title="$work/title-game"
-MINGW=llvm-mingw-20260616-ucrt-ubuntu-22.04-x86_64
-MINGW_SHA256=534b92e067b22a6b4441f48ae9240a3341b17825d04d577eab0cf85c44b4deda
 
 [[ $(grep -c ud2 "$title/no-game.s" || true) == 0 ]] || { echo "title.sh game was run without the game's code" >&2; exit 2; }
-if [[ ! -d $work/$MINGW ]]; then
-  curl -fsSL -o "$work/mingw.tar.xz" "https://github.com/mstorsjo/llvm-mingw/releases/download/20260616/$MINGW.tar.xz"
-  echo "$MINGW_SHA256  $work/mingw.tar.xz" | sha256sum --check --strict --quiet
-  tar -C "$work" -xJf "$work/mingw.tar.xz"; rm "$work/mingw.tar.xz"
-fi
+source "$here/windows/mingw.sh"
 rm -rf "$kit"; mkdir -p "$kit/link" "$kit/lib" "$kit/title/sce_sys" "$kit/title/sce_module"
 
 # The link, with each file it names beside it.
@@ -66,4 +60,8 @@ for f in adler32 crc32 deflate inflate inftrees inffast trees zutil compress unc
   "$bin/x86_64-w64-mingw32-clang" -O2 -c "${z[0]}$f.c" -o "$o/$f.o" & done; wait
 "$bin/x86_64-w64-mingw32-clang++" -std=c++20 -O2 -static -s -I "${z[0]}" "$native/native_app_builder.cpp" \
   "$native/self_container.cpp" "$native/elf_object.cpp" "$native/sce_module_writer.cpp" "$o"/*.o -o "$kit/ps5-native-tool.exe"
+lic="$kit/licenses"; mkdir -p "$lic"
+cp "$work/PS5_Mesa/docs/license.rst" "$lic/Mesa.txt"; cp "$work/PS5_Mesa/licenses/MIT" "$lic/Mesa-MIT.txt"
+cp "$work/PS5_Vulkan/NOTICE.md" "$lic/PS5_Vulkan-NOTICE.md"
+cp "$work"/PS5_Vulkan/.deps/native/zlib/zlib-*/LICENSE "$lic/zlib.txt"
 du -sh "$kit"; echo "Made $kit"

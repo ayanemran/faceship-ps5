@@ -26,6 +26,7 @@ dialog[open]{display:flex;flex-direction:column;gap:12px}dialog::backdrop{backgr
 <main>
 <h1>FaceShip for PS5</h1>
 <p class="dim">Builds Super Mario Galaxy 2 for your PS5 from your own copy. The game's files stay on this PC and your console.</p>
+<section id="newer" class="row" hidden><p id="newertext" style="flex:1;align-self:center"></p><button type="button" class="go" id="update">Update</button></section>
 <form id="form">
 <fieldset><legend>Your copy of the game</legend>
 <label class="pick"><input type="radio" name="source" value="faceship" checked>FaceShip is already on this PC</label>
@@ -48,6 +49,7 @@ dialog[open]{display:flex;flex-direction:column;gap:12px}dialog::backdrop{backgr
 </form>
 <p id="error" role="alert" hidden></p><p id="done" role="status" hidden></p>
 <section id="progress" hidden><h2>Progress</h2><ol id="steps"></ol><details><summary>Details</summary><pre id="log"></pre></details></section>
+<p class="dim" id="version" style="margin-top:28px" hidden></p>
 </main>
 <dialog id="files" aria-label="Choose"><div id="drives"></div><p class="dim" id="at" style="overflow-wrap:anywhere"></p><div id="list"></div>
 <div class="row end"><button id="cancel">Cancel</button><button class="go" id="use">Use this folder</button></div></dialog>
@@ -70,6 +72,9 @@ async function poll(){try{show(await ask("/state"))}catch(e){tell("error",e.mess
 $("form").onsubmit=async e=>{e.preventDefault();tell("error","");tell("done","");try{show(await ask("/build",{source:picked("source"),image:$("image").value,faceship:$("faceship").value,hd:picked("hd"),pack:$("pack").value,console:$("console").value}))}catch(x){tell("error",x.message)}};
 $("stop").onclick=()=>ask("/stop").then(show,x=>tell("error",x.message));
 document.querySelectorAll("[type=radio]").forEach(r=>r.onchange=fit);
+$("update").onclick=async()=>{const u=$("update");u.disabled=true;$("go").disabled=true;$("newertext").textContent="Downloading the update…";tell("error","");
+ try{await ask("/update");document.querySelector("main").innerHTML="<h1>Updated</h1><p>The new version opens in its own window. You can close this one.</p>";window.close()}
+ catch(x){tell("error",x.message);$("newertext").textContent="The update was not installed.";u.disabled=false;$("go").disabled=false}};
 let target,here;
 async function open(at){let b;try{b=await ask("/browse",{at,folders:target!="image"})}catch(x){$("at").textContent=x.message;return}
  here=b.at;$("at").textContent=b.at;$("use").hidden=target=="image";
@@ -80,6 +85,7 @@ function choose(p){$(target).value=p;$("files").close()}
 $("use").onclick=()=>choose(here);$("cancel").onclick=()=>$("files").close();
 document.querySelectorAll("[data-pick]").forEach(b=>b.onclick=async()=>{target=b.dataset.pick;b.disabled=true;let p=null;try{p=(await ask("/pick",{what:target})).path}catch(x){tell("error",x.message);return}finally{b.disabled=false}
  if(p)$(target).value=p;else if(p===null){$("files").showModal();open($(target).value)}});
-ask("/begin").then(b=>{canMake=b.can_make;onWindows=!!b.windows;if(onWindows)setInterval(()=>ask("/state").catch(()=>{}),5000);for(const k of["image","faceship","pack","console"])$(k).value=b[k];for(const n of["source","hd"]){const r=b[n]&&choice(n,b[n]);if(r)r.checked=true}fit();poll()},e=>tell("error",e.message));
+ask("/begin").then(b=>{canMake=b.can_make;onWindows=!!b.windows;if(onWindows){setInterval(()=>ask("/state").catch(()=>{}),5000);tell("version","Version "+b.version);
+ ask("/newer").then(n=>{if(n.version){$("newertext").textContent=`Version ${n.version} is out. You have ${b.version}.`;$("newer").hidden=false}},()=>{})}for(const k of["image","faceship","pack","console"])$(k).value=b[k];for(const n of["source","hd"]){const r=b[n]&&choice(n,b[n]);if(r)r.checked=true}fit();poll().then(()=>{if(b.updated&&$("done").hidden)tell("done",`Updated to version ${b.version}. Press Build to make the new game and send it to your PS5.`)})},e=>tell("error",e.message));
 </script>
 </html>

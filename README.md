@@ -38,6 +38,14 @@ Close the game on the PS5 before you build again. Leave the address empty to bui
 `%LOCALAPPDATA%\FaceShip-PS5\PPSA96402`, to be copied to `/data/homebrew` on the console. Everything the installer keeps is in
 `%LOCALAPPDATA%\FaceShip-PS5`, which you can delete at any time.
 
+## Updates
+From version 1.1.0 the installer looks for a newer version when it opens. Press **Update**, then **Build** to send the new game to
+your PS5; your saves are kept. (Version 1.0.0 cannot do this: download the installer again once.)
+
+New FaceShip releases are followed automatically: once a day this project moves its PS5 changes to the newest FaceShip, builds the
+installer and checks it. Those versions are not tried on a PS5 before they come out, and say so. If one gives you trouble, open an
+issue; the earlier ones stay on the Releases page.
+
 Please do not share the finished game: it is made from your disc.
 
 ## In the game

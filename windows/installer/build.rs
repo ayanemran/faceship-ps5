@@ -7,6 +7,8 @@ fn main() {
     println!("cargo::rerun-if-changed={pack}");
     println!("cargo::rustc-env=FACESHIP_PACK={pack}");
     println!("cargo::rustc-env=FACESHIP_PACK_SHA256={}", std::env::var("FACESHIP_PACK_SHA256").unwrap());
+    println!("cargo::rerun-if-changed=../../VERSION");
+    println!("cargo::rustc-env=FACESHIP_VERSION={}", std::fs::read_to_string("../../VERSION").unwrap().trim());
     println!("cargo::rerun-if-env-changed=FACESHIP_ICON");
     if let Ok(icon) = std::env::var("FACESHIP_ICON") {
         println!("cargo::rustc-link-arg-bins={icon}");

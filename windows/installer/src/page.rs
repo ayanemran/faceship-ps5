@@ -1,7 +1,7 @@
 //! The page and its few requests. Only the page this program opened has the key, so no other site
 //! can start anything, and it answers this PC only.
 
-use crate::{build::Builder, windows};
+use crate::{build::Builder, update, windows};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -70,6 +70,9 @@ fn one(s: TcpStream, key: &str, builder: &Arc<Builder>, heard: &Mutex<Instant>) 
         "/state" => Ok(builder.state()),
         "/begin" => Ok(builder.begin()),
         "/pick" => windows::pick(&text("what")).map(|p| json!({"path": p})),
+        // (No internet, or GitHub busy: nothing is said, and the build may still work.)
+        "/newer" => Ok(json!({"version": update::newer().ok().flatten().map(|n| n.version)})),
+        "/update" => builder.update().map(|()| json!({"closing": true})),
         "/build" => builder.start(&ask).map(|()| builder.state()),
         "/stop" => {
             builder.stop();
@@ -78,10 +81,17 @@ fn one(s: TcpStream, key: &str, builder: &Arc<Builder>, heard: &Mutex<Instant>) 
         _ => Err("Unknown.".into()),
     };
     *heard.lock().unwrap() = Instant::now();
-    match result {
+    let closing = path == "/update" && result.is_ok();
+    let answered = match result {
         Ok(v) => answer(s, 200, "application/json", v.to_string().as_bytes()),
         Err(e) => answer(s, 400, "application/json", json!({"error": e}).to_string().as_bytes()),
+    };
+    if closing {
+        // The new one is waiting for this one to go.
+        std::thread::sleep(Duration::from_millis(500));
+        std::process::exit(0);
     }
+    answered
 }
 
 fn answer(mut s: TcpStream, code: u16, kind: &str, body: &[u8]) -> std::io::Result<()> {

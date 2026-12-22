@@ -1,0 +1,101 @@
+# Every day: is there a newer FaceShip? Then this kit's PS5 changes are moved to it, the installer is built
+# and checked, and it is released. Players' installers offer it from then on. If the changes do not fit, or a
+# check fails, nothing is released and an issue says so.
+# By hand (Actions, Follow FaceShip, Run workflow) it can also rehearse: build and check, release nothing.
+name: Follow FaceShip
+on:
+  schedule:
+    - cron: "23 9 * * *"
+  workflow_dispatch:
+    inputs:
+      rehearse:
+        description: Build and check what there is, and release nothing
+        type: boolean
+        default: true
+permissions: {}
+concurrency: follow
+
+jobs:
+  # FaceShip's code runs here, so this job may only read.
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    outputs:
+      new: ${{ steps.follow.outputs.new }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for a newer FaceShip
+        id: follow
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.rehearse && 'rehearse' || '' }}
+        run: ./windows/follow.sh $MODE >> "$GITHUB_OUTPUT"
+      - name: Get Rust and the PS5 parts
+        if: steps.follow.outputs.new
+        run: ./setup.sh source && ./windows/parts.sh get
+      - name: Build the installer
+        if: steps.follow.outputs.new
+        run: FACESHIP_PARTS=1 ./windows/make-exe.sh
+      - name: Compile and link the PS5 version
+        if: steps.follow.outputs.new
+        run: ./windows/check.sh
+      - name: FaceShip's drawing tests
+        if: steps.follow.outputs.new
+        run: cd work/Faceship && cargo +1.97.0 test --ignore-rust-version -p sb4-render --lib
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.follow.outputs.new
+        with:
+          name: release
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            work/FaceShip-PS5-Installer.exe
+            work/notes.md
+            setup.sh
+            VERSION
+            patches/faceship-0001-ps5.patch
+
+  release:
+    needs: build
+    if: needs.build.outputs.new && !inputs.rehearse
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: new
+      - name: Release it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEW: ${{ needs.build.outputs.new }}
+        run: |
+          [[ $NEW =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $(<new/VERSION) == "$NEW" ]]
+          cp new/setup.sh setup.sh; cp new/VERSION VERSION; cp new/patches/faceship-0001-ps5.patch patches/
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Version $NEW, with the newest FaceShip"
+          git push origin HEAD:main
+          gh release create "v$NEW" new/work/FaceShip-PS5-Installer.exe --target "$(git rev-parse HEAD)" --title "FaceShip for PS5 $NEW" --notes-file new/work/notes.md
+
+  tell:
+    needs: [build, release]
+    if: failure() && !inputs.rehearse
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue, unless one is open
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="The newest FaceShip needs work by hand"
+          [[ -n $(gh issue list --state open --search "in:title \"$title\"" --json number -q '.[].number') ]] ||
+            gh issue create --title "$title" --body "The daily update could not be made or checked, so nothing was released: $RUN"
