@@ -122,3 +122,7 @@ Steps 1 to 3 of `CLAUDE.md` are done. Next: step 4, FaceShip's own code.
   now kept (`frames-before.csv`, `game-before.log`).
 - Frame interpolation had been switched on in the menu: it holds the game back on this screen (run 3 of the
   test). The PS5 build now ignores that setting. HDR on: the driver offers no HDR format, so the picture stays SDR.
+- Next run, with timings (2.5 minutes, HD textures, FSR Quality to 4K): outside fast-forward every second showed
+  about 60 pictures, with 3 to 7 ms of graphics work each. Every slow second (37 to 52 shown) was one with
+  FaceShip's fast-forward on (held L3, 4x, its default), which the player had taken for a sprint. Whether the
+  opening with Bowser is slow without it is not certain: which scenes this run had is not known.
