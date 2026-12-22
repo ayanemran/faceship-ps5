@@ -14,6 +14,7 @@ static int file = -1;
 static void print(const void *text, size_t bytes) {
     fwrite(text, 1, bytes, stderr);
     pthread_mutex_lock(&lock);
+    if (file < 0) rename(LOG, "/data/faceship/game-before.log");  /* the run before's is kept */
     if (file < 0) file = open(LOG, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
     if (file >= 0) (void)write(file, text, bytes);
     pthread_mutex_unlock(&lock);

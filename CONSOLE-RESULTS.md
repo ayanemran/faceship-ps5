@@ -116,3 +116,9 @@ Steps 1 to 3 of `CLAUDE.md` are done. Next: step 4, FaceShip's own code.
   account; about 40 frames a second in heavy scenes such as the opening with Bowser (FSR Quality to 4K). Cause not known.
 - The player's HD texture pack, made by their PC's FaceShip (3401 textures, 1.6 GB, SB4E01), copied to
   `/data/faceship/hd/pack` with `./console.py <ip> hd <folder>`. Not yet run with it.
+- Run with the HD textures: they load (3500 found), no crash; the menu's Restart now closes and opens the title
+  again; Quit closes it cleanly. Graphics memory in use on the first screens: 1.9 of 8.6 GB.
+- The timings of the played part were lost: the start after the Restart wrote over them. The run before's are
+  now kept (`frames-before.csv`, `game-before.log`).
+- Frame interpolation had been switched on in the menu: it holds the game back on this screen (run 3 of the
+  test). The PS5 build now ignores that setting. HDR on: the driver offers no HDR format, so the picture stays SDR.
