@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # follow.sh [rehearse | <a release of FaceShip>] : moves this kit's changes to FaceShip's newest release, if there is a newer one. Changes
 # setup.sh, the patch and VERSION, leaves work/Faceship ready to build, and writes work/notes.md.
-# Prints "new=<version>" when there is something to build. "rehearse" goes on with the FaceShip there is.
+# Prints "new=<version>" and "from=<what to run this with to get the same again>" when there is something to build. "rehearse" goes on with the FaceShip there is.
 # Used by .github/workflows/follow.yml; ends with an error, naming the files, if the changes do not fit.
 set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd); work="$here/work"; ship="$work/Faceship"; from=tangerineturtle1/Faceship
@@ -32,4 +32,4 @@ If you have version 1.1.0 or later, open your installer and choose **Update**, t
 
 This version was made automatically. It compiles, links and passes FaceShip's drawing tests, but **nobody has tried it on a PS5 yet**. If something is wrong, please open an issue; the versions before it are on the Releases page.
 END
-echo "new=$new"
+printf 'new=%s\nfrom=%s\n' "$new" "$([[ ${1:-} == rehearse ]] && echo rehearse || echo "$tag")"

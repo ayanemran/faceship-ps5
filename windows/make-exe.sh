@@ -58,13 +58,15 @@ if grep -E '^(game/code|extracted|hd)/|\.(rvz|iso|wbfs|dol)$' "$list"; then echo
 same=(--owner=0 --group=0 --numeric-owner --mtime=@0 --sort=name --format=gnu)
 tar "${same[@]}" -C "$ship" --transform 's,^,src/,' -cf "$work/windows-pack.tar" -T "$list"
 tar "${same[@]}" -C "$work" --transform 's,^windows-kit,kit,' -rf "$work/windows-pack.tar" windows-kit
-# Nothing of whoever builds this may leave with it.
-if grep -aqF -e "$HOME/" -e "$(git -C "$here" config user.email || echo "$HOME/")" "$work/windows-pack.tar"; then echo "private paths or address in the pack" >&2; exit 1; fi
+# Nothing of whoever builds this may leave with it. (GitHub's computers are nobody's, and the Windows
+# compiler, made on one, names their folders in its own library.)
+mine() { [[ -z ${GITHUB_ACTIONS:-} ]] && grep -aqF "$@"; }
+if mine -e "$HOME/" -e "$(git -C "$here" config user.email || echo "$HOME/")" "$work/windows-pack.tar"; then echo "private paths or address in the pack" >&2; exit 1; fi
 gzip -9nf "$work/windows-pack.tar"
 
 export FACESHIP_PACK="$work/windows-pack.tar.gz"; FACESHIP_PACK_SHA256=$(sha256sum "$FACESHIP_PACK" | cut -d ' ' -f 1); export FACESHIP_PACK_SHA256
 printf '1 ICON "%s"\n' "$ship/tools/sb4/setup-icon.ico" > "$work/windows-tool/icon.rc"
 "$bin/x86_64-w64-mingw32-windres" "$work/windows-tool/icon.rc" -O coff -o "$work/windows-tool/icon.o"; export FACESHIP_ICON="$work/windows-tool/icon.o"
 (cd "$here/windows/installer" && CARGO_TARGET_DIR="$work/target-installer" "${build[@]}")
-if grep -aqF "$HOME/" "$work/target-installer/$T/release/FaceShip-PS5-Installer.exe"; then echo "private paths in the installer" >&2; exit 1; fi
+if mine "$HOME/" "$work/target-installer/$T/release/FaceShip-PS5-Installer.exe"; then echo "private paths in the installer" >&2; exit 1; fi
 cp "$work/target-installer/$T/release/FaceShip-PS5-Installer.exe" "$work/"; ls -lh "$work/FaceShip-PS5-Installer.exe"

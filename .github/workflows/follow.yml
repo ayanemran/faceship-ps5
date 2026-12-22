@@ -15,15 +15,16 @@ on:
 permissions: {}
 concurrency: follow
 
+# FaceShip's code runs in build and check, so those may only read.
 jobs:
-  # FaceShip's code runs here, so this job may only read.
-  build:
+  look:
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 15
     permissions:
       contents: read
     outputs:
       new: ${{ steps.follow.outputs.new }}
+      from: ${{ steps.follow.outputs.from }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,20 +35,26 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           MODE: ${{ inputs.rehearse && 'rehearse' || '' }}
         run: ./windows/follow.sh $MODE >> "$GITHUB_OUTPUT"
-      - name: Get Rust and the PS5 parts
-        if: steps.follow.outputs.new
-        run: ./setup.sh source && ./windows/parts.sh get
+
+  build:
+    needs: look
+    if: needs.look.outputs.new
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get FaceShip, Rust and the PS5 parts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FROM: ${{ needs.look.outputs.from }}
+        run: ./windows/follow.sh "$FROM" && ./setup.sh source && ./windows/parts.sh get
       - name: Build the installer
-        if: steps.follow.outputs.new
         run: FACESHIP_PARTS=1 ./windows/make-exe.sh
-      - name: Compile and link the PS5 version
-        if: steps.follow.outputs.new
-        run: ./windows/check.sh
-      - name: FaceShip's drawing tests
-        if: steps.follow.outputs.new
-        run: cd work/Faceship && cargo +1.97.0 test --ignore-rust-version -p sb4-render --lib
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.follow.outputs.new
         with:
           name: release
           if-no-files-found: error
@@ -59,9 +66,30 @@ jobs:
             VERSION
             patches/faceship-0001-ps5.patch
 
+  check:
+    needs: look
+    if: needs.look.outputs.new
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get FaceShip, Rust and the PS5 parts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FROM: ${{ needs.look.outputs.from }}
+        run: ./windows/follow.sh "$FROM" && ./setup.sh source && ./windows/parts.sh get
+      - name: Compile and link the PS5 version
+        run: ./windows/check.sh
+      - name: FaceShip's drawing tests
+        run: cd work/Faceship && cargo +1.97.0 test --ignore-rust-version -p sb4-render --lib
+
   release:
-    needs: build
-    if: needs.build.outputs.new && !inputs.rehearse
+    needs: [look, build, check]
+    if: ${{ !inputs.rehearse }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -74,7 +102,7 @@ jobs:
       - name: Release it
         env:
           GH_TOKEN: ${{ github.token }}
-          NEW: ${{ needs.build.outputs.new }}
+          NEW: ${{ needs.look.outputs.new }}
         run: |
           [[ $NEW =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $(<new/VERSION) == "$NEW" ]]
           cp new/setup.sh setup.sh; cp new/VERSION VERSION; cp new/patches/faceship-0001-ps5.patch patches/
@@ -84,7 +112,7 @@ jobs:
           gh release create "v$NEW" new/work/FaceShip-PS5-Installer.exe --target "$(git rev-parse HEAD)" --title "FaceShip for PS5 $NEW" --notes-file new/work/notes.md
 
   tell:
-    needs: [build, release]
+    needs: [look, build, check, release]
     if: failure() && !inputs.rehearse
     runs-on: ubuntu-24.04
     permissions:
