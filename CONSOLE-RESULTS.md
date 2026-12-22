@@ -63,3 +63,12 @@ as a title, since a title has other memory limits and another sandbox.
   flexible budget (448 MB by the SDK fork's docs). FaceShip's mem.rs reserves 1 GB, not the 4 GB
   tested so far; that would be refused too. The SDK's `ps5_vrange_reserve` is the way (run 2).
 - A title can write in /data, /app0 and /download0 here. /temp0 and /savedata0 do not exist.
+
+## Rust title, run 2, 2026-12-22: 0 of 9 failed
+- Guest memory works the title's way: 1 GB reserved with `ps5_vrange_reserve`, 88 MB placed at MEM1's
+  and MEM2's offsets with `ps5_shm_map`, zeroed at first, written and read back. It stayed in place
+  while the heap and screen tests ran.
+- Budgets at start: 418 MB flexible, 12268 MB direct (the largest free piece). Heap, guest memory and
+  the driver take direct memory.
+- The screen test passed again at 60 frames a second.
+Steps 1 to 3 of `CLAUDE.md` are done. Next: step 4, FaceShip's own code.
