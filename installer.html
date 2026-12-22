@@ -25,16 +25,22 @@ dialog[open]{display:flex;flex-direction:column;gap:12px}dialog::backdrop{backgr
 </style>
 <main>
 <h1>FaceShip for PS5</h1>
-<p class="dim">Builds Super Mario Galaxy 2 for your PS5 from your own disc image. The game's files stay on this PC and your console.</p>
+<p class="dim">Builds Super Mario Galaxy 2 for your PS5 from your own copy. The game's files stay on this PC and your console.</p>
 <form id="form">
-<section><h2><label for="image">Your disc image</label></h2>
-<div class="row"><input type="text" id="image" placeholder="Super Mario Galaxy 2.rvz" spellcheck="false"><button type="button" data-pick="image">Browse</button></div>
-<p class="dim">An RVZ file. Dolphin can make one from an ISO or WBFS file. Only the USA version has been tried on a PS5.</p></section>
+<fieldset><legend>Your copy of the game</legend>
+<label class="pick"><input type="radio" name="source" value="faceship" checked>FaceShip is already on this PC</label>
+<label class="pick"><input type="radio" name="source" value="disc">I have a disc image</label>
+<div data-for="faceship"><div class="row"><input type="text" id="faceship" aria-label="FaceShip's folder" placeholder="The folder FaceShip is in" spellcheck="false"><button type="button" data-pick="faceship">Browse</button></div>
+<p class="dim">Its game files and HD textures are used as they are, so nothing is made twice.</p></div>
+<div data-for="disc"><div class="row"><input type="text" id="image" aria-label="Disc image" placeholder="Super Mario Galaxy 2.rvz" spellcheck="false"><button type="button" data-pick="image">Browse</button></div>
+<p class="dim">An RVZ file. Dolphin can make one from an ISO or WBFS file.</p></div>
+<p class="dim">Only the USA version has been tried on a PS5.</p></fieldset>
 <fieldset><legend>HD textures</legend>
-<label class="pick"><input type="radio" name="hd" value="no" checked>No, the game's own</label>
-<label class="pick"><input type="radio" name="hd" value="have">Yes, from the pack FaceShip made on my PC</label>
-<div class="row" id="packrow" hidden><input type="text" id="pack" aria-label="HD texture pack folder" placeholder="The folder hd\pack in your PC's FaceShip" spellcheck="false"><button type="button" data-pick="pack">Browse</button></div>
-<label class="pick" id="make" hidden><input type="radio" name="hd" value="make">Yes, make them now with my graphics card</label></fieldset>
+<label class="pick" data-for="faceship"><input type="radio" name="hd" value="yes">Yes, the ones my PC's FaceShip made</label>
+<label class="pick" data-for="disc"><input type="radio" name="hd" value="have">Yes, from a finished pack</label>
+<div class="row" id="packrow" hidden><input type="text" id="pack" aria-label="HD texture pack folder" placeholder="The folder hd\pack" spellcheck="false"><button type="button" data-pick="pack">Browse</button></div>
+<label class="pick" id="make" hidden><input type="radio" name="hd" value="make">Yes, make them now with my graphics card</label>
+<label class="pick"><input type="radio" name="hd" value="no" checked>No, the game's own</label></fieldset>
 <section><h2><label for="console">Your PS5's address</label></h2>
 <div class="row"><input type="text" id="console" placeholder="192.168.1.20" spellcheck="false" autocomplete="off"></div>
 <p class="dim">The PS5 must be jailbroken, with kstuff-lite, ShadowMountPlus and ftpsrv running. Leave this empty to build only.</p></section>
@@ -51,26 +57,29 @@ const words={waiting:"",running:"Working…",done:"Done",failed:"Stopped"};
 async function ask(path,body={}){let r;try{r=await fetch(path,{method:"POST",headers:{"X-Key":key},body:JSON.stringify(body)})}catch{throw Error("The installer was closed. Open it again.")}
  const j=await r.json();if(!r.ok)throw Error(j.error);return j}
 const tell=(id,t)=>{$(id).textContent=t;$(id).hidden=!t};
-const hd=()=>document.querySelector("[name=hd]:checked").value;
-const packrow=()=>$("packrow").hidden=hd()!="have";
+const picked=n=>document.querySelector(`[name=${n}]:checked`).value,choice=(n,v)=>document.querySelector(`[name=${n}][value="${v}"]`);
+let canMake=false;
+function fit(){const from=picked("source");document.querySelectorAll("[data-for]").forEach(x=>x.hidden=x.dataset.for!=from);$("make").hidden=from!="disc"||!canMake;
+ if(choice("hd",picked("hd")).closest("label").hidden)choice("hd","no").checked=true;$("packrow").hidden=picked("hd")!="have"}
 let timer;
 function show(s){clearTimeout(timer);$("progress").hidden=!s.steps.length;$("go").disabled=s.running;$("stop").hidden=!s.running;
  $("steps").replaceChildren(...s.steps.map(x=>{const li=document.createElement("li"),a=document.createElement("span"),b=document.createElement("span");li.className=x.state;a.textContent=x.name;b.textContent=x.state=="done"&&x.seconds>59?`Done in ${Math.round(x.seconds/60)} min`:words[x.state];li.append(a,b);return li}));
  const l=$("log"),low=l.scrollHeight-l.scrollTop-l.clientHeight<40;l.textContent=s.log.join("\n");if(low)l.scrollTop=l.scrollHeight;
  tell("error",s.error);tell("done",s.done);if(s.running)timer=setTimeout(poll,1000)}
 async function poll(){try{show(await ask("/state"))}catch(e){tell("error",e.message)}}
-$("form").onsubmit=async e=>{e.preventDefault();tell("error","");tell("done","");try{show(await ask("/build",{image:$("image").value,hd:hd(),pack:$("pack").value,console:$("console").value}))}catch(x){tell("error",x.message)}};
+$("form").onsubmit=async e=>{e.preventDefault();tell("error","");tell("done","");try{show(await ask("/build",{source:picked("source"),image:$("image").value,faceship:$("faceship").value,hd:picked("hd"),pack:$("pack").value,console:$("console").value}))}catch(x){tell("error",x.message)}};
 $("stop").onclick=()=>ask("/stop").then(show,x=>tell("error",x.message));
-document.querySelectorAll("[name=hd]").forEach(r=>r.onchange=packrow);
+document.querySelectorAll("[type=radio]").forEach(r=>r.onchange=fit);
 let target,here;
-async function open(at){let b;try{b=await ask("/browse",{at,folders:target=="pack"})}catch(x){$("at").textContent=x.message;return}
- here=b.at;$("at").textContent=b.at;$("use").hidden=target!="pack";
+async function open(at){let b;try{b=await ask("/browse",{at,folders:target!="image"})}catch(x){$("at").textContent=x.message;return}
+ here=b.at;$("at").textContent=b.at;$("use").hidden=target=="image";
  const button=(t,f)=>{const n=document.createElement("button");n.textContent=t;n.onclick=f;return n};
  $("drives").replaceChildren(...b.drives.map(d=>button(/^\/mnt\/.$/.test(d)?d.at(-1).toUpperCase()+":":d,()=>open(d))));
  $("list").replaceChildren(button("↑ Up a folder",()=>open(b.up)),...b.entries.map(e=>button((e.folder?"📁 ":"")+e.name,()=>e.folder?open(e.path):choose(e.path))));$("list").scrollTop=0}
 function choose(p){$(target).value=p;$("files").close()}
 $("use").onclick=()=>choose(here);$("cancel").onclick=()=>$("files").close();
-document.querySelectorAll("[data-pick]").forEach(b=>b.onclick=()=>{target=b.dataset.pick;$("files").showModal();open($(target).value)});
-ask("/begin").then(b=>{for(const k of["image","pack","console"])$(k).value=b[k];$("make").hidden=!b.can_make;const r=document.querySelector(`[name=hd][value="${b.hd||"no"}"]`);if(r&&(b.hd!="make"||b.can_make))r.checked=true;packrow();poll()},e=>tell("error",e.message));
+document.querySelectorAll("[data-pick]").forEach(b=>b.onclick=async()=>{target=b.dataset.pick;b.disabled=true;let p=null;try{p=(await ask("/pick",{what:target})).path}catch(x){tell("error",x.message);return}finally{b.disabled=false}
+ if(p)$(target).value=p;else if(p===null){$("files").showModal();open($(target).value)}});
+ask("/begin").then(b=>{canMake=b.can_make;for(const k of["image","faceship","pack","console"])$(k).value=b[k];for(const n of["source","hd"]){const r=b[n]&&choice(n,b[n]);if(r)r.checked=true}fit();poll()},e=>tell("error",e.message));
 </script>
 </html>

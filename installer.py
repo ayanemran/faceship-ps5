@@ -5,7 +5,7 @@ disc image and copies it to their console. Start it with install.sh (or "Install
 It only runs this kit's own scripts, in order. What is done already is not done again, so pressing
 Build a second time carries on where it stopped. Only this PC can open the page.
 """
-import hashlib, json, os, re, secrets, shutil, signal, socket, subprocess, sys, threading, time, webbrowser
+import base64, hashlib, json, os, re, secrets, shutil, signal, socket, subprocess, sys, threading, time, webbrowser
 from ftplib import FTP
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -21,7 +21,7 @@ WSL = "microsoft" in os.uname().release.lower()
 STEPS = {
     "tools": "Get the build tools",
     "driver": "Build the graphics driver",
-    "disc": "Read your disc image",
+    "disc": "Read your copy of the game",
     "build": "Build the game",
     "hd": "Make the HD textures",
     "send": "Copy everything to your PS5",
@@ -48,9 +48,9 @@ def save(**what):
 
 def linux_path(text):
     """A path as the player gave it; Windows' own (E:\\Games) become the ones Ubuntu has for them."""
-    text = text.strip().strip('"')
-    if m := re.match(r"^([A-Za-z]):[\\/]*(.*)$", text):
-        text = f"/mnt/{m[1].lower()}/" + m[2].replace("\\", "/")
+    text = re.sub(r"^\\\\wsl[^\\]*\\[^\\]+", "", text.strip().strip('"')).replace("\\", "/")
+    if m := re.match(r"^([A-Za-z]):/*(.*)$", text):
+        text = f"/mnt/{m[1].lower()}/{m[2]}"
     return Path(text).expanduser()
 
 
@@ -113,25 +113,32 @@ class Build:
             except ProcessLookupError:
                 pass
 
-    def start(self, image, hd, pack, console):
+    def start(self, source, image, faceship, hd, pack, console):
         with self.lock:
             if self.running:
                 raise Stop("It is building already.")
-            plan = self.check(image, hd, pack, console)
+            plan = self.check(source, image, faceship, hd, pack, console)
             self.running, self.stopping, self.error, self.done, self.lines = True, False, "", "", []
             self.steps = [{"id": s, "name": STEPS[s], "state": "waiting"} for s in plan]
-        save(image=str(plan["disc"]), hd=hd, pack=pack, console=console)
+        save(source=source, image=image, faceship=faceship, hd=hd, pack=pack, console=console)
         threading.Thread(target=self.all, args=(plan,), daemon=True).start()
 
-    def check(self, image, hd, pack, console):
+    def check(self, source, image, faceship, hd, pack, console):
         """What to do, with what each step needs; says at once what would only fail later."""
-        if not image.strip():
-            raise Stop("Choose your disc image first.")
-        image = linux_path(image)
-        if not image.is_file():
-            raise Stop(f"There is no file at {image}.")
-        if image.suffix.lower() not in (".rvz", ".wia"):
-            raise Stop("The disc image must be an RVZ file. Dolphin makes one from other kinds: right-click the game, Convert File, RVZ.")
+        if source == "faceship":
+            image = faceship_folder(faceship) / "extracted"
+            if hd == "yes":
+                hd, pack = "have", str(image.parent / "hd/pack")
+                if not (image.parent / "hd/pack/pack.toml").is_file():
+                    raise Stop("Your PC's FaceShip has no finished HD textures yet. Make them in its Graphics settings, or choose No here.")
+        else:
+            if not image.strip():
+                raise Stop("Choose your disc image first.")
+            image = linux_path(image)
+            if not image.is_file():
+                raise Stop(f"There is no file at {image}.")
+            if image.suffix.lower() not in (".rvz", ".wia"):
+                raise Stop("The disc image must be an RVZ file. Dolphin makes one from other kinds: right-click the game, Convert File, RVZ.")
         plan = {"tools": None, "driver": None, "disc": image, "build": None}
         folder = None
         if hd == "have":
@@ -150,7 +157,7 @@ class Build:
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*", console):
                 raise Stop("The PS5's address looks like 192.168.1.20.")
             self.reach(console)
-            plan["send"] = (console, folder)
+            plan["send"] = (console, image if image.is_dir() else SHIP / "extracted", folder)
         if not (WORK / "PS5_Mesa").is_dir() and shutil.disk_usage(HERE).free < 25 << 30:
             raise Stop("The build needs about 25 GB of free space.")
         return plan
@@ -197,27 +204,33 @@ class Build:
         self.run("bash", "driver.sh", "runtime")
 
     def do_disc(self, image):
-        about = image.stat()
+        # A PC's FaceShip has the disc read already: its files are used where they are.
+        ready = image.is_dir()
+        about = (image / "sys/main.dol" if ready else image).stat()
         source = [str(image), about.st_size, int(about.st_mtime), patches("")]
-        out = SHIP / "extracted"
+        out = image if ready else SHIP / "extracted"
         if saved().get("disc") == source and (out / "sys/main.dol").is_file() and (SHIP / "game/code/table").is_dir():
-            return self.say("This disc image was read before.")
+            return self.say("This copy of the game was read before.")
         save(disc=None)
         self.run("cargo", "build", "--release", "--ignore-rust-version", "-p", SB4, "--bin", "sb4", cwd=SHIP)
-        sb4, new = SHIP / "target/release/sb4", SHIP / "extracted.new"
+        sb4 = SHIP / "target/release/sb4"
+        if not ready:
+            self.extract(sb4, image, out)
+        self.run(sb4, "recompile", out, cwd=SHIP)
+        save(disc=source)
+
+    def extract(self, sb4, image, out):
         # Read whole into a new folder, so files of another version of the game never mix with it.
+        new = SHIP / "extracted.new"
         shutil.rmtree(new, ignore_errors=True)
         self.run(sb4, "extract", image, "--out", new, cwd=SHIP)
         if not (new / "sys/main.dol").is_file():
             raise Stop("The game was not found in that disc image.")
-        name = (new / "sys/boot.bin").read_bytes()[:6].decode("ascii", "replace") if (new / "sys/boot.bin").is_file() else "SB4"
-        if not name.startswith("SB4"):
+        if not is_galaxy_2(new):
             shutil.rmtree(new)
-            raise Stop(f"That is another game ({name}), not Super Mario Galaxy 2.")
+            raise Stop("That disc image is another game, not Super Mario Galaxy 2.")
         shutil.rmtree(out, ignore_errors=True)
         new.rename(out)
-        self.run(sb4, "recompile", "extracted", cwd=SHIP)
-        save(disc=source)
 
     def do_build(self, _):
         self.run("bash", "title.sh", "game")
@@ -226,17 +239,65 @@ class Build:
         self.run(SHIP / "target/release/sb4", "hd-pack", cwd=SHIP)
 
     def do_send(self, where):
-        console, pack = where
+        console, game, pack = where
         self.reach(console)
         if playing(console):
             raise Stop("FaceShip is open on your PS5. Close it there, then press Build again.")
-        self.run(sys.executable, "console.py", console, "game", SHIP / "extracted")
+        self.run(sys.executable, "console.py", console, "game", game)
         if pack:
             self.run(sys.executable, "console.py", console, "hd", pack)
         self.run(sys.executable, "console.py", console, "upload", TITLE)
 
 
 SB4 = "sb4"  # the package that has FaceShip's own tool
+
+
+def is_galaxy_2(folder):
+    try:
+        return (folder / "sys/boot.bin").read_bytes()[:3] == b"SB4"
+    except OSError:
+        return False
+
+
+def faceship_folder(text):
+    """The folder of a PC's FaceShip (once called Starship), also from the one it is in."""
+    if not text.strip():
+        raise Stop("Choose the folder FaceShip is in on your PC.")
+    folder = linux_path(text)
+    for f in (folder, folder / "FaceShip", folder / "Starship", folder.parent):
+        if (f / "extracted/sys/main.dol").is_file() and is_galaxy_2(f / "extracted"):
+            return f
+    raise Stop("FaceShip's game files are not in that folder. Choose the one that has the folder extracted in it, or use your disc image.")
+
+
+POWERSHELL = Path("/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe")
+WINDOW = """
+Add-Type -AssemblyName System.Windows.Forms; [Console]::OutputEncoding = [Text.Encoding]::UTF8
+$top = New-Object System.Windows.Forms.Form -Property @{TopMost = $true; ShowInTaskbar = $false}
+%s
+if ($d.ShowDialog($top) -eq 'OK') { Write-Output ('chosen:' + $d.%s) }
+"""
+ASK_FILE = "$d = New-Object System.Windows.Forms.OpenFileDialog -Property @{Title = '%s'; Filter = '%s'; InitialDirectory = [Environment]::GetFolderPath('UserProfile') + '\\Downloads'}"
+ASK_FOLDER = "$d = New-Object System.Windows.Forms.FolderBrowserDialog -Property @{Description = '%s'; ShowNewFolderButton = $false}"
+WINDOWS = {
+    "image": WINDOW % (ASK_FILE % ("Your disc image of Super Mario Galaxy 2", "Disc image (*.rvz;*.wia)|*.rvz;*.wia"), "FileName"),
+    "faceship": WINDOW % (ASK_FOLDER % "The folder FaceShip is in on this PC", "SelectedPath"),
+    "pack": WINDOW % (ASK_FOLDER % "The folder of the HD texture pack (hd, then pack)", "SelectedPath"),
+}
+
+
+def pick(what):
+    """Windows' own window for choosing a file or folder: the path, "" if closed, None without Windows."""
+    if not WSL or not POWERSHELL.exists() or what not in WINDOWS:
+        return None
+    code = base64.b64encode(WINDOWS[what].encode("utf-16-le")).decode()
+    try:
+        out = subprocess.run([POWERSHELL, "-NoProfile", "-STA", "-EncodedCommand", code], stdin=subprocess.DEVNULL, capture_output=True, cwd="/mnt/c")
+    except OSError:
+        return None
+    if out.returncode:
+        return None
+    return next((x[7:] for x in out.stdout.decode("utf-8", "replace").splitlines() if x.startswith("chosen:")), "")
 
 
 def playing(console):
@@ -310,11 +371,13 @@ class Page(BaseHTTPRequestHandler):
                 return self.answer(BUILD.state())
             if self.path == "/begin":
                 old = saved()
-                return self.answer({k: old.get(k) or "" for k in ("image", "hd", "pack", "console")} | {"can_make": graphics_card()})
+                return self.answer({k: old.get(k) or "" for k in ("source", "image", "faceship", "hd", "pack", "console")} | {"can_make": graphics_card()})
+            if self.path == "/pick":
+                return self.answer({"path": pick(text("what"))})
             if self.path == "/browse":
                 return self.answer(browse(text("at"), bool(ask.get("folders"))))
             if self.path == "/build":
-                BUILD.start(text("image"), text("hd") or "no", text("pack"), text("console"))
+                BUILD.start(text("source"), text("image"), text("faceship"), text("hd") or "no", text("pack"), text("console"))
                 return self.answer(BUILD.state())
             if self.path == "/stop":
                 BUILD.stop()
