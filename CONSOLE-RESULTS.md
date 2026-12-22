@@ -137,3 +137,6 @@ Steps 1 to 3 of `CLAUDE.md` are done. Next: step 4, FaceShip's own code.
   now does as Linux does (`pace_probes`). Not yet run.
 - Graphics work for a picture in play (90 s, HD textures, FSR Quality to 4K): 4.9 ms usually, 7.4 at most;
   120 a second allows 8.3.
+- Run 2: **120 in play**, "runs beautifully". 45 seconds long: 36 seconds of play at 120 shown for 60 game frames
+  (none below, but the few with fast-forward), about 4 ms of graphics work a picture, no sound gaps, never
+  gave up its pictures between. HD textures, FSR Quality to 4K. Longer play at 120 not yet measured.
