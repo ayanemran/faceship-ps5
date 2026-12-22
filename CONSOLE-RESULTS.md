@@ -156,3 +156,6 @@ Steps 1 to 3 of `CLAUDE.md` are done. Next: step 4, FaceShip's own code.
 - The console's HDR adjustment says 3095 nits for a small part and for the whole picture.
 - `hdr = false` set in the console's `settings.toml`; the build stays (its SDR path is as before, not re-run).
 - The bit is set (`attribute` 536870912) and HDR switched on again, for run 2. Then compare the timings, without streaming; if HDR itself costs it, try FSR Balanced.
+- Correction: a one-minute run with HDR off (same build) was as slow, 12-17 ms a picture, falling to 60 by turns. So HDR
+  is not what costs it. Suspects: streaming to the PC, or this driver build (only the screen code differs, but a new
+  build throws away the compiled shaders). To be told apart by a run on the TV with no streaming.
