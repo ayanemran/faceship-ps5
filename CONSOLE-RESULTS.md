@@ -114,3 +114,5 @@ Steps 1 to 3 of `CLAUDE.md` are done. Next: step 4, FaceShip's own code.
 - Speed, picture faults and saving: not yet known.
 - Run 2 lasted 13 minutes, played by hand: no crash, "very smooth", picture and sound right by the player's
   account; about 40 frames a second in heavy scenes such as the opening with Bowser (FSR Quality to 4K). Cause not known.
+- The player's HD texture pack, made by their PC's FaceShip (3401 textures, 1.6 GB, SB4E01), copied to
+  `/data/faceship/hd/pack` with `./console.py <ip> hd <folder>`. Not yet run with it.

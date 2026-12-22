@@ -4,9 +4,12 @@
   console.py <PS5 address> upload <folder>  : copy a built title to /data/homebrew (close it first)
   console.py <PS5 address> game <folder>    : copy the extracted game to /data/faceship/extracted
                                               (only what is not there yet, or has another size)
+  console.py <PS5 address> hd <folder>      : copy a finished HD texture pack (hd/pack of a PC's
+                                              FaceShip) to /data/faceship/hd/pack
   console.py <PS5 address> watch [seconds]  : show and save what a test title says
 """
 import importlib.util, re, socket, sys, time
+from concurrent.futures import ThreadPoolExecutor
 from ftplib import FTP
 from pathlib import Path
 
@@ -108,6 +111,58 @@ def game(host, folder):
     print(f"The game's {len(files)} files are on the console.")
 
 
+def hd(host, folder):
+    # Made from the player's own game: only ever to their own console.
+    folder = Path(folder).resolve()
+    if not (folder / "pack.toml").is_file():
+        sys.exit(f"{folder} is not a finished HD texture pack")
+    top, began = "/data/faceship/hd/pack", time.time()
+    want = {p.name: p.stat().st_size for p in folder.iterdir() if p.is_file()}
+
+    def connect():
+        ftp = FTP()
+        ftp.connect(host, SERVICES["file transfer"], timeout=60)
+        ftp.login()
+        ftp.voidcmd("TYPE I")
+        return ftp
+
+    def listing(ftp):
+        lines = []
+        ftp.retrlines("LIST " + top, lines.append)
+        return {part[8]: int(part[4]) for part in (line.split(None, 8) for line in lines) if part[0][0] == "-"}
+
+    first = connect()
+    for path in ("/data/faceship/hd", top):
+        try:
+            first.mkd(path)
+        except Exception:
+            pass  # there already
+    there = listing(first)
+    todo = [n for n in want if n != "pack.toml" and there.get(n) != want[n]]
+    print(f"{len(todo)} of {len(want)} files to send", flush=True)
+
+    def send(names):
+        with connect() as ftp:
+            for name in names:
+                with (folder / name).open("rb") as data:
+                    ftp.storbinary(f"STOR {top}/{name}", data, 1 << 20)
+
+    with ThreadPoolExecutor(6) as pool:
+        parts = [pool.submit(send, todo[i:i + 100]) for i in range(0, len(todo), 100)]
+        for i, part in enumerate(parts, 1):
+            part.result()
+            print(f"  {min(i * 100, len(todo))} sent, {time.time() - began:.0f} s", flush=True)
+    first = connect()
+    there = listing(first)
+    wrong = [n for n in want if n != "pack.toml" and there.get(n) != want[n]]
+    if wrong:
+        sys.exit(f"{len(wrong)} files did not arrive whole, such as {wrong[:3]}: run this again")
+    # Last, as the pack's builder does: FaceShip takes a pack with this file for a finished one.
+    with (folder / "pack.toml").open("rb") as data:
+        first.storbinary(f"STOR {top}/pack.toml", data)
+    print(f"The HD texture pack's {len(want)} files are on the console.")
+
+
 def watch(host, seconds):
     log = HERE / "work/logs" / time.strftime("title-%Y%m%d-%H%M%S.log")
     log.parent.mkdir(parents=True, exist_ok=True)
@@ -157,6 +212,8 @@ elif len(args) == 3 and args[1] == "upload":
     upload(args[0], args[2])
 elif len(args) == 3 and args[1] == "game":
     game(args[0], args[2])
+elif len(args) == 3 and args[1] == "hd":
+    hd(args[0], args[2])
 elif len(args) in (2, 3) and args[1] == "watch":
     watch(args[0], float(args[2]) if len(args) == 3 else 300)
 else:
