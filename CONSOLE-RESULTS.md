@@ -155,4 +155,4 @@ Steps 1 to 3 of `CLAUDE.md` are done. Next: step 4, FaceShip's own code.
   Remote Play was in use too, so which of the two costs it is not known. 120 needs under 8.3.
 - The console's HDR adjustment says 3095 nits for a small part and for the whole picture.
 - `hdr = false` set in the console's `settings.toml`; the build stays (its SDR path is as before, not re-run).
-- Next: set the bit, run on the TV without streaming, compare the timings; if HDR itself costs it, try FSR Balanced.
+- The bit is set (`attribute` 536870912) and HDR switched on again, for run 2. Then compare the timings, without streaming; if HDR itself costs it, try FSR Balanced.
