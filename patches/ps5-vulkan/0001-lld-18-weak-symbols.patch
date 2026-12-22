@@ -1,0 +1,15 @@
+diff --git a/tools/radv-link.sh b/tools/radv-link.sh
+index 3d830cc..b4787b9 100644
+--- a/tools/radv-link.sh
++++ b/tools/radv-link.sh
+@@ -37,6 +37,10 @@ radv_link_recipe() {
+     # memory (the platform's thread wraps), for RADV's, the CTS's and libc++'s
+     # alike; join and detach free the stacks.
+     radv_link_flags=(--wrap=pthread_create --wrap=pthread_join --wrap=pthread_detach)
++    # LLD 18 (Ubuntu 24.04) makes every undefined weak entry point of Mesa's
++    # tables an import, which the title converter refuses; newer LLD leaves
++    # them 0. A title has no interpreter, and this gives 0 there too.
++    radv_link_flags+=(--no-dynamic-linker)
+     # The platform's open_memstream publishes its buffer at fflush and fclose
+     # (src/memstream.c in the SDK fork's platform layer): Mesa's u_memstream,
+     # RADV's recorded shader IR among its users.
