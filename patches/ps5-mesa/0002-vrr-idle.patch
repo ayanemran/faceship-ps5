@@ -1,0 +1,33 @@
+A display with VRR idles below 60 Hz until the first flip: not a refused 120 Hz mode.
+
+--- a/src/vulkan/wsi/wsi_common_videoout.c
++++ b/src/vulkan/wsi/wsi_common_videoout.c
+@@ -73,6 +73,9 @@
+ /* A period above this after the high-frame-rate mode was taken: the display
+  * went on refreshing at 60 Hz, as a tester's did (PS5_Vulkan, R31). */
+ #define VIDEOOUT_HIGH_REFRESH_LIMIT_NS UINT64_C(12500000)
++/* A period above this is longer than 59.94 Hz's 16.68 ms, so the display is not at 60 Hz: with VRR
++ * and no flips yet it idles at the bottom of its range (20.87 ms on a display of 48 to 120 Hz). */
++#define VIDEOOUT_VRR_IDLE_NS UINT64_C(17500000)
+ #define VIDEOOUT_PERIOD_INTERVALS 6
+ /* param.json's attribute3 bit for 120 Hz output. PS5_Vulkan R31/R92 declared it with 0x80000
+  * (a 120 Hz mode that requires VRR), which turns the system's VRR off; retail titles with VRR
+@@ -397,7 +400,7 @@
+       if (out->high_frame_rate) {
+          /* A period of 0 is a failed wait: never taken for 119.88 Hz */
+          const uint64_t period = videoout_vblank_period_ns(out->handle);
+-         if (period == 0 || period > VIDEOOUT_HIGH_REFRESH_LIMIT_NS) {
++         if (period == 0 || (period > VIDEOOUT_HIGH_REFRESH_LIMIT_NS && period < VIDEOOUT_VRR_IDLE_NS)) {
+             sceVideoOutConfigureOutput(out->handle, PS5_VIDEO_OUT_MODE_RESTORE, NULL, NULL, NULL);
+             out->high_frame_rate = false;
+             if (period == 0)
+@@ -406,6 +409,9 @@
+                fprintf(stderr,
+                        "wsi/videoout: 119.88 Hz accepted, but a vblank comes every %.3f ms; 59.94 Hz restored\n",
+                        (double)period / 1e6);
++         } else {
++            fprintf(stderr, "wsi/videoout: 119.88 Hz taken; a vblank comes every %.3f ms before the first flip\n",
++                    (double)period / 1e6);
+          }
+       } else if (supported > 0) {
+          fprintf(stderr, "wsi/videoout: 119.88 Hz refused (%d); presenting at 59.94 Hz\n", configured);

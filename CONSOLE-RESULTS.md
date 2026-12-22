@@ -173,3 +173,12 @@ Steps 1 to 3 of `CLAUDE.md` are done. Next: step 4, FaceShip's own code.
   **On the console it still stutters** (the owner, 2026-12-22: "still stutters but its fine"), so this was not the whole
   cause, or not the one seen. Left there by the owner's choice. Not looked into: his limbs that move too far to be blended
   ("jumped") in the picture his shadow is made from, and pictures shown unevenly.
+
+## The Windows-built game, 2026-12-22 (run 12)
+- Built and sent by `FaceShip-PS5-Installer.exe`: runs on the console, "everything is perfect", but at 60, not 120.
+- Cause, from the console's log: the console took 119.88 Hz with VRR (this TV: 48 to 120 Hz). The driver then timed the
+  vblanks, before any flip, got 20.87 ms (48 Hz, the bottom of the range) and went back to 59.94 Hz. The Windows build is
+  not to blame: any start could meet it. `patches/ps5-mesa/0002-vrr-idle.patch` takes a period over 17.5 ms as VRR idling;
+  a display really stuck at 60 Hz (16.7 ms) is still sent back. Not yet run.
+- "Square to spin or a shake drops the fps by 10": the timing log has no lost game frames, but bursts in which pictures
+  finish 2 ms and 31 ms apart by turns (16 seconds of 511); none in run 11 at 120 Hz. To be looked at again at 120.
