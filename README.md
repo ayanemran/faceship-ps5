@@ -5,6 +5,9 @@ Play **Super Mario Galaxy 2** as a native PS5 homebrew game, built on your own P
 This is a port of [FaceShip](https://github.com/tangerineturtle1/Faceship), which turns the Wii game's code into a real
 program instead of emulating it. The PS5 version draws through [PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan).
 
+**Already have FaceShip on your PC?** You can build straight from it: the installer uses the game files it has already
+extracted, and its HD textures if you made them. You do not need the disc image again.
+
 **No game files are included here, and none may be asked for or shared here.** You need your own copy of the game.
 
 ## What works
@@ -24,7 +27,8 @@ Tested on one PS5 (firmware 13.20) with the USA version:
 ## Install
 1. Download `FaceShip-PS5-Installer.exe` from the Releases page and open it. Windows may say the publisher is unknown, because
    the program is not signed: choose More info, then Run anyway.
-2. Choose your copy of the game, and whether you want HD textures. With a graphics card the installer can make them; a fast
+2. Choose your copy of the game: **FaceShip is already on this PC** (then pick the folder FaceShip is in), or your disc image.
+   Then choose whether you want HD textures. With a graphics card the installer can make them; a fast
    one takes about 50 minutes.
 3. Type your PS5's address (Settings, Network, View Connection Status) and press **Build**. The first build takes a few
    minutes, later ones much less.
