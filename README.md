@@ -1,0 +1,63 @@
+# FaceShip for PS5
+
+Play **Super Mario Galaxy 2** as a native PS5 homebrew game, built on your own PC from your own copy.
+
+This is a port of [FaceShip](https://github.com/tangerineturtle1/Faceship), which turns the Wii game's code into a real
+program instead of emulating it. The PS5 version draws through [PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan).
+
+**No game files are included here, and none may be asked for or shared here.** You need your own copy of the game.
+
+## What works
+Tested on one PS5 (firmware 13.20) with the USA version:
+- 4K with FSR 3.1 upscaling, and HDR10
+- 120 fps in play on a TV that takes 4K at 120 Hz (the menus at the start run at 60), otherwise 60 fps
+- HD textures, made on your own PC
+- DualSense: motion aiming, rumble and touchpad
+
+## What you need
+- A **jailbroken PS5** with kstuff-lite, ShadowMountPlus and ftpsrv running. This project does not jailbreak a console, and it
+  does not change its firmware or system files.
+- A **Windows PC** with about 5 GB free (more with HD textures) and an internet connection for the first build.
+- **Your own copy of the game**: an RVZ disc image, or a PC with FaceShip already set up. Dolphin makes an RVZ from other kinds
+  of image: right-click the game, Convert File, RVZ.
+
+## Install
+1. Download `FaceShip-PS5-Installer.exe` from the Releases page and open it. Windows may say the publisher is unknown, because
+   the program is not signed: choose More info, then Run anyway.
+2. Choose your copy of the game, and whether you want HD textures. With a graphics card the installer can make them; a fast
+   one takes about 50 minutes.
+3. Type your PS5's address (Settings, Network, View Connection Status) and press **Build**. The first build takes a few
+   minutes, later ones much less.
+4. Start FaceShip from the PS5's home screen.
+
+Close the game on the PS5 before you build again. Leave the address empty to build only: the finished game is then in
+`%LOCALAPPDATA%\FaceShip-PS5\PPSA96402`, to be copied to `/data/homebrew` on the console. Everything the installer keeps is in
+`%LOCALAPPDATA%\FaceShip-PS5`, which you can delete at any time.
+
+Please do not share the finished game: it is made from your disc.
+
+## In the game
+- Pressing the touchpad opens FaceShip's settings.
+- Your saves, settings and textures are in `/data/faceship` on the PS5.
+- For 120 fps, set 120 Hz Output to Automatic in the PS5's Screen and Video settings.
+
+## Known limits
+- The European and Japanese versions have not been tried on a PS5.
+- Very heavy scenes can drop to 60 fps for some seconds. Mario's shadow can stutter slightly under him at 120 fps.
+- DLSS, XeSS, FSR 4, path tracing and VR are not in the PS5 version.
+
+If something goes wrong, the installer's Details show its log, and `/data/faceship/game.log` is the game's. Look through a log for
+anything private before you post it.
+
+## Building from source
+On Ubuntu 24.04 (or WSL): `./install.sh` opens the same page in a browser and builds everything from source, the graphics
+driver included. By hand: `./setup.sh`, `./driver.sh setup`, `./driver.sh release`, then `sb4 extract` and `sb4 recompile` as in
+[CLAUDE.md](CLAUDE.md), and `./title.sh game`. `./windows/make-exe.sh` then makes the Windows installer.
+What was measured on the console is in [CONSOLE-RESULTS.md](CONSOLE-RESULTS.md).
+
+## Licence and credits
+GNU General Public License, version 3 or (at your option) any later version: see [LICENSE](LICENSE). The work this port stands on,
+and its licences, are in [CREDITS.md](CREDITS.md).
+
+This is a fan project. It is not made, approved or supported by Nintendo, Sony or the FaceShip project. Super Mario Galaxy 2 and
+its characters belong to Nintendo; PlayStation, PS5 and DualSense are Sony's trademarks.

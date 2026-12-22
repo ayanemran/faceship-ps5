@@ -10,7 +10,8 @@ export RUSTUP_TOOLCHAIN=${FACESHIP_TOOLCHAIN:-1.97.0} PATH="$HOME/.cargo/bin:$bi
 rustup target add "$T" 2>/dev/null
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER="$bin/x86_64-w64-mingw32-clang"
 export CC_x86_64_pc_windows_gnullvm="$bin/x86_64-w64-mingw32-clang" CXX_x86_64_pc_windows_gnullvm="$bin/x86_64-w64-mingw32-clang++" AR_x86_64_pc_windows_gnullvm="$bin/llvm-ar"
-flags="-C target-feature=+crt-static"; build=(cargo build --release --ignore-rust-version --target "$T")
+# (Without --remap-path-prefix the programs would hold the paths, and so the name, of whoever built them.)
+flags="-C target-feature=+crt-static --remap-path-prefix=$HOME=/build"; build=(cargo build --release --ignore-rust-version --target "$T")
 
 # FaceShip's own tool: reads the disc and turns the game's code into Rust.
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_RUSTFLAGS="$flags"
@@ -35,16 +36,32 @@ kit="$work/windows-kit"
 "$bin/llvm-strip" -o "$kit/sb4.exe" "$work/target-windows/$T/release/sb4.exe"
 "$bin/llvm-strip" -o "$kit/sb4-hd-pack.exe" "$work/target-windows-hd/$T/release/sb4-hd-pack.exe"
 
+# The licences of what is inside: the texts each project and crate brings.
+lic="$kit/licenses"; mkdir -p "$lic"; crates=$(ls -d "$HOME"/.cargo/registry/src/*/ | head -1)
+cp "$here/LICENSE" "$lic/GPL-3.0.txt"; cp "$here/CREDITS.md" "$lic/"
+cp "$work/PS5_Mesa/docs/license.rst" "$lic/Mesa.txt"; cp "$work/PS5_Mesa/licenses/MIT" "$lic/Mesa-MIT.txt"
+cp "$work/PS5_Vulkan/NOTICE.md" "$lic/PS5_Vulkan-NOTICE.md"; cp "$bin/../LICENSE.TXT" "$lic/LLVM.txt"
+cp "$bin/../x86_64-w64-mingw32/share/mingw32/COPYING.MinGW-w64-runtime.txt" "$lic/MinGW-w64-runtime.txt"
+cp "$work"/PS5_Vulkan/.deps/native/zlib/zlib-*/LICENSE "$lic/zlib.txt"
+cp "$crates"bzip2-sys-*/bzip2-*/LICENSE "$lic/bzip2.txt"; cp "$crates"liblzma-sys-*/xz/COPYING.0BSD "$lic/liblzma.txt"
+sed -n '1,/^[^/]/p' "$ship/crates/render/shaders/fsr.wgsl" > "$lic/FSR.txt"
+for d in "$ship" "$ship/tools/hd-pack" "$here/windows/installer"; do
+  (cd "$d" && cargo metadata --format-version 1 --offline --filter-platform "$T" 2>/dev/null || cargo metadata --format-version 1 --filter-platform "$T")
+done | python3 "$here/windows/licenses.py" > "$lic/Rust-crates.txt"
+
 # The source as git knows it: game/code and extracted are ignored there, so they cannot get in.
 list="$work/windows-pack.list"; git -C "$ship" ls-files -co --exclude-standard | grep -v '^android/' | sort > "$list"
 if grep -E '^(game/code|extracted|hd)/|\.(rvz|iso|wbfs|dol)$' "$list"; then echo "files of the game in the source" >&2; exit 1; fi
 same=(--owner=0 --group=0 --numeric-owner --mtime=@0 --sort=name --format=gnu)
 tar "${same[@]}" -C "$ship" --transform 's,^,src/,' -cf "$work/windows-pack.tar" -T "$list"
 tar "${same[@]}" -C "$work" --transform 's,^windows-kit,kit,' -rf "$work/windows-pack.tar" windows-kit
+# Nothing of whoever builds this may leave with it.
+if grep -aqF -e "$HOME/" -e "$(git -C "$here" config user.email || echo "$HOME/")" "$work/windows-pack.tar"; then echo "private paths or address in the pack" >&2; exit 1; fi
 gzip -9nf "$work/windows-pack.tar"
 
 export FACESHIP_PACK="$work/windows-pack.tar.gz"; FACESHIP_PACK_SHA256=$(sha256sum "$FACESHIP_PACK" | cut -d ' ' -f 1); export FACESHIP_PACK_SHA256
 printf '1 ICON "%s"\n' "$ship/tools/sb4/setup-icon.ico" > "$work/windows-tool/icon.rc"
 "$bin/x86_64-w64-mingw32-windres" "$work/windows-tool/icon.rc" -O coff -o "$work/windows-tool/icon.o"; export FACESHIP_ICON="$work/windows-tool/icon.o"
 (cd "$here/windows/installer" && CARGO_TARGET_DIR="$work/target-installer" "${build[@]}")
+if grep -aqF "$HOME/" "$work/target-installer/$T/release/FaceShip-PS5-Installer.exe"; then echo "private paths in the installer" >&2; exit 1; fi
 cp "$work/target-installer/$T/release/FaceShip-PS5-Installer.exe" "$work/"; ls -lh "$work/FaceShip-PS5-Installer.exe"
