@@ -159,3 +159,8 @@ Steps 1 to 3 of `CLAUDE.md` are done. Next: step 4, FaceShip's own code.
 - Correction: a one-minute run with HDR off (same build) was as slow, 12-17 ms a picture, falling to 60 by turns. So HDR
   is not what costs it. Suspects: streaming to the PC, or this driver build (only the screen code differs, but a new
   build throws away the compiled shaders). To be told apart by a run on the TV with no streaming.
+- Run 2, with the bit set: **the console takes the HDR10 framebuffers** (3840x2160, 119.88 Hz). How it looks on the TV:
+  waiting for the owner's word.
+- Speed in HDR: about 40 seconds of play at 120 shown for 60 game frames, about 5 ms of graphics work a picture (SDR:
+  4). Before that, 7-10 ms a picture on the title and in the settings menu (89-120 shown there) and three drops to 60 in the first seconds
+  of play; one more drop at the end. So the last two runs' 10-17 ms is not HDR's cost; its cause is not proven.
