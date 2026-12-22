@@ -169,4 +169,7 @@ Steps 1 to 3 of `CLAUDE.md` are done. Next: step 4, FaceShip's own code.
   is laid on the ground in pieces the game cuts anew each frame, and `interpolate.rs` told pieces apart by their size. One of
   another size had no partner, so the in-between picture had its shadow where the later frame has it. In 15 of 24 pairs of
   frames, running and jumping, some were so (37 of 472 pieces). Now such a piece takes its place from a like one laying the
-  same picture (`same_picture_laid`): 0 of 472. 265 tests pass. To be seen on the console.
+  same picture (`same_picture_laid`): 0 of 472. 265 tests pass.
+  **On the console it still stutters** (the owner, 2026-12-22: "still stutters but its fine"), so this was not the whole
+  cause, or not the one seen. Left there by the owner's choice. Not looked into: his limbs that move too far to be blended
+  ("jumped") in the picture his shadow is made from, and pictures shown unevenly.
