@@ -169,6 +169,86 @@ index 22be856..38f1ff3 100644
      {
          let loader = if cfg!(windows) { "vulkan-1.dll" } else { "libvulkan.so.1" };
          unsafe { ash::Entry::load() }.map(|entry| Loader { entry }).map_err(|e| format!("the Vulkan loader ({loader}) is not available: {e}"))
+diff --git a/crates/render/src/interpolate.rs b/crates/render/src/interpolate.rs
+index 69bf4f1..eb462d9 100644
+--- a/crates/render/src/interpolate.rs
++++ b/crates/render/src/interpolate.rs
+@@ -762,6 +762,20 @@ fn texture_coordinate(frame: &Frame, d: &Draw, i: usize) -> Option<(u32, u32)> {
+     (i < regs[TEXGEN_COUNT].min(8) as usize).then(|| (regs[TEXGENS + i], index))
+ }
+ 
++/// A draw of `a` that lays the same copy of the picture down as `db` does, both written directly,
++/// whatever their sizes; none if there are several that differ in where they put it.
++fn same_picture_laid(a: &Frame, b: &Frame, db: &Draw) -> Option<usize> {
++    if db.source != 0 || copy_coordinates(b, db) == 0 {
++        return None;
++    }
++    let any_size = |d: &Draw| Key { index_count: 0, ..key(d, true) };
++    let matrices = |d: &Draw| block(&a.consts, d.blocks.matrices, MATRIX_WORDS);
++    let wanted = any_size(db);
++    let mut like = (0..a.commands.len()).filter_map(|i| draw(a, i).filter(|d| any_size(d) == wanted).map(|d| (i, d)));
++    let (first, da) = like.next()?;
++    like.all(|(_, d)| d.blocks.matrices == da.blocks.matrices || matrices(d) == matrices(da)).then_some(first)
++}
++
+ /// Matrix rows of a matched draw that are not blended: its texture matrices (and the rest of the
+ /// memory they share), but for those that place a texture by where the surface is or faces, that
+ /// place a copy of the picture, or over which a texture flows, in both frames.
+@@ -1005,6 +1019,15 @@ impl Pairing {
+         for (i, j) in pairs {
+             match_of[j] = Some(i);
+         }
++        // The ground a shadow is laid on is cut into triangles anew each frame, so a piece of it may
++        // have no draw of its size before it. Where its shadow goes is in the matrices all the pieces share.
++        for (j, command) in b.commands.iter().enumerate() {
++            if let Command::Draw(d) = command
++                && match_of[j].is_none()
++            {
++                match_of[j] = same_picture_laid(a, b, d);
++            }
++        }
+         let mut pairing = Pairing { draws: vec![DrawJobs::default(); b.commands.len()], camera: view.as_ref().map(|v| v.motion), ..Default::default() };
+         let mut jobs: HashMap<Job, Option<u32>> = HashMap::default();
+         let mut bones: HashMap<(u32, u32, bool), Bones> = HashMap::default();
+@@ -1786,6 +1809,38 @@ pub(crate) mod tests {
+         assert_eq!(placed(7), 0.7);
+     }
+ 
++    /// The ground under a shadow is cut into another number of triangles as it moves: the shadow
++    /// is laid on each piece part of the way all the same. Not where it is unclear which it was.
++    #[test]
++    fn a_shadow_keeps_its_place_when_the_ground_under_it_is_cut_another_way() {
++        let laid = |x: f32, pieces: &[(u32, f32)]| {
++            let mut f = frame(&[(0x1000, 0.0), (0, 0.0), (0, 0.0)][..1 + pieces.len()]);
++            let bp = f.consts.len() as u32;
++            let mut regs = vec![0u32; 256];
++            regs[0x28] = 1 << 6;
++            f.consts.extend(regs);
++            for (n, &(index_count, further)) in pieces.iter().enumerate() {
++                let Command::Draw(d) = &mut f.commands[1 + n] else { unreachable!() };
++                (d.blocks.bp, d.index_count) = (bp, index_count);
++                d.textures[0].id = COPY_ID | 7;
++                let matrices = d.blocks.matrices as usize;
++                f.consts[matrices + 30 * 4 + 3] = (x + further).to_bits();
++            }
++            f
++        };
++        let placed = |a: &Frame, b: &Frame| {
++            let (mut extra, mut blocks) = (Vec::new(), Vec::new());
++            Pairing::new(a, b, None).blend(a, b, 0.5, &mut extra, &mut blocks);
++            let at = blocks[1].matrices as usize + 30 * 4 + 3;
++            f32::from_bits(b.consts.get(at).copied().unwrap_or_else(|| extra[at - b.consts.len()]))
++        };
++        let b = laid(0.7, &[(30, 0.0)]);
++        assert!((placed(&laid(0.5, &[(27, 0.0)]), &b) - 0.6).abs() < 1e-6);
++        assert!((placed(&laid(0.5, &[(27, 0.0), (21, 0.0)]), &b) - 0.6).abs() < 1e-6);
++        // Two shadows, in two places.
++        assert_eq!(placed(&laid(0.5, &[(27, 0.0), (21, 0.1)]), &b), 0.7);
++    }
++
+     /// The shine on something that turns is placed by its normals: it turns with it, not ahead of
+     /// it. Light cast on the ground that wraps around is the later frame's.
+     #[test]
 diff --git a/crates/render/src/lib.rs b/crates/render/src/lib.rs
 index 0337e1c..fc112d7 100644
 --- a/crates/render/src/lib.rs

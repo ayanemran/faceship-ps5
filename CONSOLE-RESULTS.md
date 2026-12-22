@@ -165,7 +165,8 @@ Steps 1 to 3 of `CLAUDE.md` are done. Next: step 4, FaceShip's own code.
   4). Before that, 7-10 ms a picture on the title and in the settings menu (89-120 shown there) and three drops to 60 in the first seconds
   of play; one more drop at the end. So the last two runs' 10-17 ms is not HDR's cost; its cause is not proven.
 - The owner on run 2: "hdr works great, everything runs good", 120 in play; the menu still shows 60.
-- Open: **Mario's shadow stutters slightly under him** at 120. Suspect, from reading only: `interpolate.rs` blends where a
-  draw is placed, but takes its vertices from the later frame, and pairs draws written directly only where their
-  index counts are the same. The shadow is a picture of Mario laid on the ground through volumes the game makes anew
-  each frame. To be confirmed on two recorded frames (`SB4_RECORD`) before anything is changed.
+- **Mario's shadow stuttered slightly under him** at 120. Cause, from frames recorded on the PC (`SB4_RECORD`): his shadow
+  is laid on the ground in pieces the game cuts anew each frame, and `interpolate.rs` told pieces apart by their size. One of
+  another size had no partner, so the in-between picture had its shadow where the later frame has it. In 15 of 24 pairs of
+  frames, running and jumping, some were so (37 of 472 pieces). Now such a piece takes its place from a like one laying the
+  same picture (`same_picture_laid`): 0 of 472. 265 tests pass. To be seen on the console.
