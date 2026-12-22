@@ -51,8 +51,18 @@ anything private before you post it.
 
 ## Building from source
 On Ubuntu 24.04 (or WSL): `./install.sh` opens the same page in a browser and builds everything from source, the graphics
-driver included. By hand: `./setup.sh`, `./driver.sh setup`, `./driver.sh release`, then `sb4 extract` and `sb4 recompile` as in
-[CLAUDE.md](CLAUDE.md), and `./title.sh game`. `./windows/make-exe.sh` then makes the Windows installer.
+driver included. By hand, after `./setup.sh`, `./driver.sh setup` and `./driver.sh release`:
+
+```bash
+cd work/Faceship
+cargo build --release --ignore-rust-version -p sb4
+target/release/sb4 extract "<your disc image>" --out extracted
+target/release/sb4 recompile extracted
+cd ../..
+./title.sh game
+```
+
+`./windows/make-exe.sh` then makes the Windows installer.
 What was measured on the console is in [CONSOLE-RESULTS.md](CONSOLE-RESULTS.md).
 
 ## Licence and credits
