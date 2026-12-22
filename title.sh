@@ -47,6 +47,7 @@ if [[ $kind == game ]]; then
   # FaceShip names some of the game's functions. The stand-in has none: each is a trap here.
   "$sdk/bin/llvm-nm" "$rust" 2>/dev/null | awk '$NF ~ /^(orig_)?fn_[0-9a-f]+$/ { if ($(NF-1) == "U") u[$NF]; else d[$NF] }
     END { print ".text"; for (n in u) if (!(n in d)) print ".globl " n "\n" n ": ud2" }' > "$out/no-game.s"
+  echo "game functions named but not there: $(grep -c ud2 "$out/no-game.s" || true)"
   cc -c "$out/no-game.s" -o "$out/no-game.o"; objects+=("$out/no-game.o")
 fi
 stub() {  # names the graphics modules' functions, which the console supplies
