@@ -91,3 +91,12 @@ Steps 1 to 3 of `CLAUDE.md` are done. Next: step 4, FaceShip's own code.
   test gave its pictures no time to be shown at, which FaceShip's pacing goes by: thought to be the
   cause, to be checked with the mended test (times given, sound on its own clock, `frames.csv`).
 - Square and triangle seemed dead: they are the remote's shake (the spin), which the test did not show.
+
+## FaceShip as a title, no game in it, run 3 (mended test, `--fsr`), 2026-12-22
+- 0 failed, clean close. Sound steady, no gaps. Square, triangle and shaking the controller all give the spin.
+- `frames.csv`: 60 pictures a second shown steadily at 4K, about 3 ms of graphics work each (of 16.7).
+- But 2400 game pictures took 51.7 s: only 45 of the 60 were new. Frame interpolation's extra pictures
+  took the others' places on a 60 Hz screen. Now off by default on the PS5 (`crates/settings`); worth
+  having back if 120 Hz output works. Not yet run.
+- Titles PPSA99014 and PPSA96401 deleted from the console at the player's wish; `./driver.sh title` and
+  `./title.sh test` make them again.

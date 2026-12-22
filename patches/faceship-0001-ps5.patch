@@ -981,7 +981,7 @@ index 0000000..e2820e6
 +    true
 +}
 diff --git a/crates/settings/src/lib.rs b/crates/settings/src/lib.rs
-index 3043fb2..1fdbe99 100644
+index 3043fb2..685799f 100644
 --- a/crates/settings/src/lib.rs
 +++ b/crates/settings/src/lib.rs
 @@ -906,7 +906,7 @@ impl Default for FramerateCap {
@@ -993,6 +993,17 @@ index 3043fb2..1fdbe99 100644
      }
  }
  
+@@ -1463,7 +1463,9 @@ impl Default for GraphicsSettings {
+             texture_pack: false,
+             texture_pack_folder: None,
+             dump_textures: false,
+-            frame_interpolation: true,
++            // The PS5 shows 60 pictures a second, as many as the game makes: one drawn between them
++            // takes the place of a game frame, and the game waits (45 of 60 were seen).
++            frame_interpolation: !cfg!(ps5),
+             performance_overlay: PerformanceOverlay::Off,
+             path_tracing: false,
+             path_tracing_bounces: 2,
 diff --git a/crates/xr/src/loader.rs b/crates/xr/src/loader.rs
 index ce5e83e..77cf6af 100644
 --- a/crates/xr/src/loader.rs
@@ -1070,10 +1081,10 @@ index 03a35ce..945ca30 100644
          return;
 diff --git a/game/app/src/ps5.rs b/game/app/src/ps5.rs
 new file mode 100644
-index 0000000..0912135
+index 0000000..183b9a2
 --- /dev/null
 +++ b/game/app/src/ps5.rs
-@@ -0,0 +1,219 @@
+@@ -0,0 +1,222 @@
 +//! The game as a PlayStation 5 title: a static library whose C `main` the title's start-up code
 +//! calls. Everything the player keeps is in one folder ([`HOME`]). Built with no copy of the game
 +//! (the stand-in code), it shows a test of the picture, the sound and the controllers instead.
@@ -1139,6 +1150,8 @@ index 0000000..0912135
 +    }
 +}
 +
++/// The time between two of the Wii's pictures (59.94 a second).
++const FIELD: Duration = Duration::from_nanos(16_683_350);
 +/// How long the test runs; `--seconds <n>` in the options changes it.
 +const SECONDS: u64 = 60;
 +
@@ -1170,6 +1183,7 @@ index 0000000..0912135
 +    let mut render = sb4_render::example_settings();
 +    render.aspect = 16.0 / 9.0;
 +    render.vsync = Vsync::On;
++    render.interpolate = false;
 +    render.msaa = 4;
 +    render.cache_dir = Some(HOME.into());
 +    render.frame_log = Some(PathBuf::from(HOME).join("frames.csv"));
@@ -1244,8 +1258,8 @@ index 0000000..0912135
 +            // The controller shakes while the game's A is held.
 +            sb4_input::rumble(held.0 & sb4_input::button::A != 0);
 +            let mut frame = picture(number, &remote);
-+            // The game says when the console would show each picture: at the next sixtieth.
-+            frame.due = Some(began + Duration::from_secs_f64((number + 1) as f64 / 60.0));
++            // The game says when the console would show each picture: at the next field.
++            frame.due = Some(began + FIELD * (number + 1) as u32);
 +            sink(frame);
 +            if number == 120 {
 +                let mut free = 0;
@@ -1253,7 +1267,7 @@ index 0000000..0912135
 +                unsafe { sceKernelAvailableFlexibleMemorySize(&mut free) };
 +                eprintln!("small memory budget: {} MB free", free >> 20);
 +            }
-+            std::thread::sleep((began + Duration::from_secs_f64(number as f64 / 60.0)).saturating_duration_since(Instant::now()));
++            std::thread::sleep((began + FIELD * number as u32).saturating_duration_since(Instant::now()));
 +        }
 +        sb4_input::rumble(false);
 +        eprintln!("{} pictures sent in {:.2} s; buttons seen {seen:#06x}", seconds * 60, began.elapsed().as_secs_f64());
