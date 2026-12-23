@@ -291,4 +291,8 @@ in place of `title.sh both`. PS5XR's settings are in `title/headset.c`. By the l
   goes by the folder's own.
 - The first time in the headset (1 min 50 s) 13 of 18 readings were 41 to 57 a second, the last five 59 to 60. PS5XR sent 3392x3456 an eye; it
   learns from each run (`/app0/ps5xr-output.txt`), sent 1984x2048 the second time, and that held 60 for its 22 s. An idea for later: begin lower.
-- Not tried: opening it with VR mode on and the headset off, and an update from GitHub itself.
+- Not tried: an update from GitHub itself.
+
+1.4.0 with VR mode on and the headset off, tried after it was published: the PS5 says VR is needed, and the game goes on behind that message. `sceHmd2Open`
+succeeds for a headset that is off; only the status in its device information says so (2, where a ready one has 0). 1.4.1 asks for that
+(`title_headset_ready` in `title/headset.c`), ends PS5XR and plays on the TV, with a notification. Not run yet.

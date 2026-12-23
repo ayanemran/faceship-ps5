@@ -1883,10 +1883,10 @@ index 40d3581..22ef3d9 100644
          });
          let hands = [LEFT, RIGHT].map(|hand| {
 diff --git a/crates/xr/src/lib.rs b/crates/xr/src/lib.rs
-index 7e03dd1..9f0950e 100644
+index 7e03dd1..25ca8a1 100644
 --- a/crates/xr/src/lib.rs
 +++ b/crates/xr/src/lib.rs
-@@ -64,6 +64,49 @@ pub struct Vulkan {
+@@ -64,6 +64,52 @@ pub struct Vulkan {
      pub queue_family: u32,
  }
  
@@ -1914,9 +1914,12 @@ index 7e03dd1..9f0950e 100644
 +        loader::kind() == 2
 +    }
 +
-+    /// Finds the headset: this run is played in it.
++    /// Finds the headset, if it is on: this run is played in it.
 +    pub fn find() -> Result<()> {
 +        let xr = Xr::new(sb4_settings::VrServer::default())?;
++        if !loader::ready() {
++            return Err("the headset is off".into());
++        }
 +        FOUND.with(|f| f.replace(Some(xr)));
 +        IN_USE.store(true, Ordering::Relaxed);
 +        Ok(())
@@ -1937,7 +1940,7 @@ index 7e03dd1..9f0950e 100644
      /// Finds the runtime and the headset, or says why there is none: each runtime of
      /// [`loader::candidates`] in turn, the server chosen in the settings first, until one has a
 diff --git a/crates/xr/src/loader.rs b/crates/xr/src/loader.rs
-index ce5e83e..25fb7b1 100644
+index ce5e83e..bd88c51 100644
 --- a/crates/xr/src/loader.rs
 +++ b/crates/xr/src/loader.rs
 @@ -34,8 +34,11 @@ pub(crate) struct Runtime {
@@ -1977,7 +1980,7 @@ index ce5e83e..25fb7b1 100644
      let manifest = &candidate.manifest;
      let text = std::fs::read_to_string(manifest).map_err(|e| format!("read the VR runtime's manifest {}: {e}", manifest.display()))?;
      let library = json_string(&text, "library_path").ok_or_else(|| format!("the VR runtime's manifest {} names no library", manifest.display()))?;
-@@ -423,9 +436,36 @@ fn open(library: &Path, name: String) -> Result<Runtime, String> {
+@@ -423,9 +436,45 @@ fn open(library: &Path, name: String) -> Result<Runtime, String> {
      }
  }
  
@@ -1989,6 +1992,15 @@ index ce5e83e..25fb7b1 100644
 +        safe fn title_headset_kind() -> i32;
 +    }
 +    title_headset_kind()
++}
++
++/// Whether the headset found is on; if not, the runtime has been ended.
++#[cfg(ps5)]
++pub(crate) fn ready() -> bool {
++    unsafe extern "C" {
++        safe fn title_headset_ready() -> i32;
++    }
++    title_headset_ready() != 0
 +}
 +
 +/// The runtime's `xrGetInstanceProcAddr`, in the title made for the headset (`title/headset.c` in

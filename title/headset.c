@@ -7,14 +7,17 @@ typedef void (*function)(void);
 #ifndef HEADSET
 int title_headset_kind(void) { return 0; }
 function title_headset(void) { return 0; }
+int title_headset_ready(void) { return 0; }
 void title_headset_end(void) {}
 #else
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #include "ps5xr_host.h"
+#include "psvr2.h"
 
 #define LOG "/data/faceship/headset.log"
 size_t ps5xr_log_tail(char *to, size_t size);
@@ -70,5 +73,20 @@ void title_headset_end(void) {
     }
     for (int i = 0; i < 500 && !atomic_load(&ended); i++) usleep(10000);
     keep_log();
+}
+
+/* Whether the headset just found is on. The console opens one that is off as well (status 2, not 0), and then
+   covers the game with a message that a headset is needed. If it is off, PS5XR is ended here, and FaceShip plays on the TV. */
+int title_headset_ready(void) {
+    psvr2_info info;
+    memset(&info, 0, sizeof info);
+    psvr2_get_info(&info);
+    if (info.status == 0) return 1;
+    title_headset_end();
+    static struct { char reserved[45], message[3075]; } note;
+    snprintf(note.message, sizeof note.message, "The PSVR2 is off, so FaceShip plays on the TV.");
+    int sceKernelSendNotificationRequest(int, void *, size_t, int);
+    sceKernelSendNotificationRequest(0, &note, sizeof note, 0);
+    return 0;
 }
 #endif
