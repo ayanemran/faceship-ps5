@@ -25,6 +25,16 @@ NO(readlink)
 NO(setpgid)
 NO(setsid)
 NO(symlink)
+NO(symlinkat)
+mode_t YES(umask)(mode_t mask) { (void)mask; return 022; }
+/* The random numbers of secure connections: the console's own, 64 bytes at most a call. */
+int sceRandomGetRandomNumber(void *to, unsigned long size);
+long YES(getrandom)(void *to, unsigned long size, unsigned flags) {
+    (void)flags;
+    if (size > 64) size = 64;
+    if (sceRandomGetRandomNumber(to, size) != 0) { errno = EIO; return -1; }
+    return (long)size;
+}
 const char *YES(gai_strerror)(int code) { (void)code; return "address lookup failed"; }
 
 int YES(lstat)(const char *path, struct stat *out) { return stat(path, out); }

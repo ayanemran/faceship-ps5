@@ -8,6 +8,7 @@
 # title.sh share : the same as "converted", but fit to be given to others, to work/share/PPSA96402: with
 #                 the usual title's folder, an icon of its own, and no path or picture of whoever built it.
 # title.sh code : a small test of whether a title may run code it made itself, to work/dist/PPSA96403
+# title.sh update : a small test of whether a title can reach GitHub and replace itself, to work/dist/PPSA96406
 # All after ./driver.sh setup and release.
 # The link follows PS5_Vulkan's build-radv-title.sh; the import check is PS5_MarioGalaxy's idea.
 set -euo pipefail
@@ -15,7 +16,7 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd); work="$here/work"; vk=
 sdk="$vk/.deps/native/ps5-payload-sdk"; native="$vk/tooling/native"; tool="$vk/build/host/ps5-native-tool"
 archive="$vk/.deps/native/radv-release/lib/libvulkan_radeon.ps5.a"
 kind=${1:-test}
-case $kind in test) id=PPSA96401 ;; game) id=PPSA96402 ;; code) id=PPSA96403 ;; converted) id=PPSA96405 ;; share) id=PPSA96402 ;; *) echo "usage: title.sh test|game|code|converted|share" >&2; exit 2 ;; esac
+case $kind in test) id=PPSA96401 ;; game) id=PPSA96402 ;; code) id=PPSA96403 ;; converted) id=PPSA96405 ;; share) id=PPSA96402 ;; update) id=PPSA96406 ;; *) echo "usage: title.sh test|game|code|converted|share|update" >&2; exit 2 ;; esac
 out="$work/title-$kind"; folder=game
 [[ $kind != converted ]] || { kind=game folder=game-converted; "$here/converter/folder.sh"; export FACESHIP_HOME=/data/faceship-test; }
 share=; [[ $kind != share ]] || { share=1 kind=game folder=game-converted; "$here/converter/folder.sh"; unset FACESHIP_HOME; }
@@ -26,19 +27,19 @@ export RUSTUP_TOOLCHAIN=${FACESHIP_TOOLCHAIN:-1.97.0} RUSTC_BOOTSTRAP=1 RUST_LIB
 export CARGO_TARGET_DIR="$work/target" PS5_PAYLOAD_SDK="$sdk"
 export RUSTFLAGS="-C target-cpu=znver2 -C relocation-model=pic -Z tls-model=emulated"
 opts=(--release --ignore-rust-version -Z build-std=std,panic_unwind --target x86_64-unknown-freebsd)
+# The C libraries among the crates (bzip2, lzma, ring): with the SDK's compiler and headers. Left
+# alone, cargo takes the PC's own, which makes Linux code.
+printf '#!/bin/sh\nfor a do shift; case $a in --target=*) ;; *) set -- "$@" "$a" ;; esac; done\nexec sh "%s" "$@"\n' "$vk/tooling/prospero-clang18" > "$work/ps5-cc"
+chmod +x "$work/ps5-cc"
+export CC_x86_64_unknown_freebsd="$work/ps5-cc" AR_x86_64_unknown_freebsd="$sdk/bin/llvm-ar"
 if [[ $kind != game ]]; then
-  about="$here/title"; [[ $kind == test ]] || opts+=(--features code)
+  about="$here/title"; [[ $kind == test ]] || opts+=(--features "$kind")
   (cd "$here/title" && cargo build "${opts[@]}")
   rust="$CARGO_TARGET_DIR/x86_64-unknown-freebsd/release/libtitle.a"
 else
   about="$here/faceship-title"; game="$work/Faceship/$folder"; export CARGO_TARGET_DIR="$work/target-ps5${share:+-share}"
   [[ -z $share ]] || RUSTFLAGS+=" --remap-path-prefix=$here=/faceship-ps5 --remap-path-prefix=$HOME=/build"
   RUSTFLAGS+=" --cfg ps5 --check-cfg=cfg(ps5)"
-  # The C libraries among FaceShip's crates (bzip2, lzma): with the SDK's compiler and headers. Left
-  # alone, cargo takes the PC's own, which makes Linux code.
-  printf '#!/bin/sh\nfor a do shift; case $a in --target=*) ;; *) set -- "$@" "$a" ;; esac; done\nexec sh "%s" "$@"\n' "$vk/tooling/prospero-clang18" > "$work/ps5-cc"
-  chmod +x "$work/ps5-cc"
-  export CC_x86_64_unknown_freebsd="$work/ps5-cc" AR_x86_64_unknown_freebsd="$sdk/bin/llvm-ar"
   [[ -d $game/code/table ]] || { mkdir -p "$game/code"; cp -r "$game/stand-in" "$game/code/table"; }
   (cd "$game" && cargo build "${opts[@]}" -p sb4-game-ps5)
   # Rust's threads get their stacks from title/stacks.c; what it prints goes to title/output.c.
@@ -102,6 +103,11 @@ app="$work/dist/$id"; [[ -z $share ]] || app="$work/share/$id"; rm -rf "$app"; m
 "$tool" self --sign --in "$out/eboot.elf" --out "$app/eboot.bin" --magic 0x1D3D154F
 "$tool" self --inspect --file "$app/eboot.bin"
 cp "$about/sce_sys/param.json" "$app/sce_sys/"; [[ $kind != code ]] || cp "$here/title/param-code.json" "$app/sce_sys/param.json"
+if [[ $kind == update ]]; then
+  sed 's/96403/96406/g; s/"titleName": "FaceShip Code Test"/"titleName": "FaceShip Update Test"/' "$here/title/param-code.json" > "$app/sce_sys/param.json"
+  python3 -c 'import sys; b = open(sys.argv[1], "rb").read(); assert b.count(b"faceship-update-mark--A") == 1; open(sys.argv[2], "wb").write(b.replace(b"faceship-update-mark--A", b"faceship-update-mark--B"))' "$out/eboot.elf" "$out/new.elf"
+  "$tool" self --sign --in "$out/new.elf" --out "$app/eboot.new" --magic 0x1D3D154F
+fi
 [[ $id != PPSA96405 ]] || sed -i 's/96402/96405/g; s/"titleName": "FaceShip"/"titleName": "FaceShip Converter Test"/' "$app/sce_sys/param.json"
  python3 "$here/title/icon.py" "$app/sce_sys/icon0.png"
 (cd "$vk/runtime" && sha256sum --check --strict --quiet libc.prx.sha256); cp "$vk/runtime/libc.prx" "$app/sce_module/"

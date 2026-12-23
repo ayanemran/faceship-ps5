@@ -7,6 +7,8 @@ mod tests;
 mod memory;
 #[cfg(feature = "code")]
 mod made;
+#[cfg(feature = "update")]
+mod renew;
 mod screen;
 
 extern "C" {
@@ -31,6 +33,8 @@ pub extern "C" fn main(_argc: c_int, _argv: *const *const c_char) -> c_int {
     say("FaceShip title test starts".into());
     #[cfg(feature = "code")]
     return made::run(&mut say);
+    #[cfg(feature = "update")]
+    return renew::run();
     #[allow(unreachable_code)]
     { others(&mut say) }
 }
