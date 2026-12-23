@@ -16,7 +16,7 @@ interpreter, one instruction at a time.
 On a PC (i7-14700F), 2026-12-22: 50,014 functions in 0.4 s, 53 MB of code. On the title screen the game's thread takes about
 11% longer a frame than with compiled code (3.73 ms against 3.17 to 3.50), and draws the same. On the console: 0.49 s, and it plays well (CONSOLE-RESULTS.md).
 
-Unpacking, on a PC: from a plain disc image made of the unpacked files, every file came back the same. Not yet tried: a real `.rvz`,
-and the console.
+Unpacking, on a PC: from a plain disc image made of the unpacked files, every file came back the same. On the
+console, from a real `.rvz`: 286 s, and the game starts (CONSOLE-RESULTS.md).
 
 Still to do: the European and Japanese versions (`FACESHIP_REGION` as it is built, not tried).

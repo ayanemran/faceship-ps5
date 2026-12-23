@@ -220,3 +220,14 @@ The game's thread, fast-forward left out (another stretch of play than the other
 
 200 of its 236 late frames are in one stretch of ten seconds, about 250 s in; without it, some 0.2%. What was on
 the screen then is not known, nor whether compiled code is late there too.
+
+## From a disc image to the game with no PC, 2026-12-22
+
+PPSA96405 with only the player's `.rvz` (American version, 1.23 GB, Zstandard) in its folder: "everything looks perfect".
+
+- The first start unpacked it in 285.8 s, showing how far it was, then opened the title again by itself.
+- The second made the game's code in 0.49 s and started the game. About a minute was played; it closed cleanly.
+- All 3,946 unpacked files have the sizes of a PC's extraction; the 72 whose contents were compared are the same.
+- The game's thread, fast-forward left out: median 12.2 ms, 99% 14.3 ms, 0.32% over 16.7 ms (3,467 frames).
+
+Not tried: an image on a USB drive, a full disk, the messages for a wrong or missing image.
