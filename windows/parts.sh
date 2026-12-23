@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The PS5 parts of the installer (the graphics driver, the SDK's libraries, this kit's objects) stay the
-# same when FaceShip changes, so the daily update (.github/workflows/follow.yml) takes them ready made.
+# same when FaceShip changes, so the build on GitHub (.github/workflows/follow.yml) takes them ready made.
 # parts.sh make <name>: packs work/windows-kit, as make-kit.sh leaves it, to work/<name>.tar.gz and notes its
 #                       checksum. Then: gh release create <name> work/<name>.tar.gz --prerelease
 #                       A change to the driver, title/*.c, shim.c or make-kit.sh needs new ones.

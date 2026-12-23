@@ -1,11 +1,9 @@
-# Every day: is there a newer FaceShip? Then this kit's PS5 changes are moved to it, the installer is built
-# and checked, and it is released. Players' installers offer it from then on. If the changes do not fit, or a
-# check fails, nothing is released and an issue says so.
-# By hand (Actions, Follow FaceShip, Run workflow) it can also rehearse: build and check, release nothing.
+# Run by hand only (Actions, Follow FaceShip, Run workflow): is there a newer FaceShip? Then this kit's PS5 changes
+# are moved to it, and the installers and the PS5 version are built and checked. As it stands it releases nothing:
+# what it made is kept with the run, to be tried on a PS5 first. With "rehearse" off it also releases it, and
+# players are offered it from then on; if the changes do not fit, or a check fails, an issue says so.
 name: Follow FaceShip
 on:
-  schedule:
-    - cron: "23 9 * * *"
   workflow_dispatch:
     inputs:
       rehearse:

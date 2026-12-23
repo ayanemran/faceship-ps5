@@ -72,9 +72,8 @@ The version that needs no PC looks for a newer one each time it opens on the PS5
 week. It checks the download before it uses it. To never look, put `--no-updates` in `/data/faceship/options.txt`. If a new version
 does not start, copy an earlier zip's `PPSA96402` folder over it; your saves are kept.
 
-New FaceShip releases are followed automatically: once a day this project moves its PS5 changes to the newest FaceShip, builds the
-installers and the PS5 version and checks them. Those versions are not tried on a PS5 before they come out, and say so. If one gives you trouble, open an
-issue; the earlier ones stay on the Releases page.
+New FaceShip releases are not passed on by themselves: each is built and tried on a PS5 first, then released here. If one gives you
+trouble, open an issue; the earlier ones stay on the Releases page.
 
 Please do not share the finished game: it is made from your disc.
 
