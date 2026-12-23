@@ -32,7 +32,7 @@ odd=$(cd "$app" && find . -type f | grep -vxE '\./(eboot\.bin|README\.txt|sce_sy
 (cd "$vk/runtime" && sed "s,\S*libc.prx,$app/sce_module/libc.prx," libc.prx.sha256 | sha256sum -c --quiet)
 # (The project's address on GitHub is public, and is let by.)
 for f in "$HOME" "$(id -un)" "$(git -C "$here" config user.email)"; do
-  if grep -rahiF -- "$f" "$app" | sed 's,github\.com/ayanemran/,,g' | grep -qaiF -- "$f"; then echo "private: $f" >&2; exit 1; fi
+  if grep -rahiF -- "$f" "$app" | sed -E 's,github\.com/(repos/)?ayanemran/,,g' | grep -qaiF -- "$f"; then echo "private: $f" >&2; exit 1; fi
 done
 if [[ -d $ship/extracted ]]; then
   rustc +1.97.0 -O --edition 2024 "$here/title/share-check.rs" -o "$work/share-check"; "$work/share-check" "$ship/extracted" "$app" "$work/title-share/eboot.elf"

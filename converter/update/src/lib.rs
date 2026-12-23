@@ -19,6 +19,8 @@ pub const LATEST: &str = "https://api.github.com/repos/ayanemran/faceship-ps5/re
 const FILES: &str = "https://github.com/ayanemran/faceship-ps5/releases/download/";
 /// The largest file taken from the network.
 const MOST: u64 = 200 << 20;
+/// What windows/follow.sh writes in the notes of the versions it makes.
+const UNTRIED: &str = "nobody has tried it on a PS5 yet";
 const PROGRAM: &str = "eboot.bin";
 const NEW: &str = "eboot.new";
 const OLD: &str = "eboot.old";
@@ -30,6 +32,8 @@ pub struct Newer {
     pub url: String,
     pub size: u64,
     pub sha256: String,
+    /// Its notes say that it was made automatically and nobody has tried it on a PS5.
+    pub untried: bool,
 }
 
 pub fn numbers(version: &str) -> Option<[u32; 3]> {
@@ -86,12 +90,56 @@ pub fn read_release(answer: &[u8], wanted: impl Fn(&str) -> bool) -> Result<Newe
     if sha256.len() != 64 || size == 0 || size > MOST || !url.starts_with(FILES) {
         return Err("the newest release is not as expected".into());
     }
-    Ok(Newer { version, url, size, sha256 })
+    let untried = said["body"].as_str().is_some_and(|b| b.contains(UNTRIED));
+    Ok(Newer { version, url, size, sha256, untried })
+}
+
+/// The newest release's title, if it is newer than `version`. `local`, for trying it out: a folder
+/// with GitHub's answer (`latest.json`) and the file, instead of the network.
+pub fn look(version: &str, local: Option<&Path>) -> Result<Option<Newer>, String> {
+    let answer = match local {
+        Some(folder) => std::fs::read(folder.join("latest.json")).map_err(|e| e.to_string())?,
+        None => fetch(LATEST, |_| true)?,
+    };
+    let file = read_release(&answer, |name| name.starts_with("FaceShip-PS5-") && name.ends_with(".zip"))?;
+    Ok((numbers(&file.version) > Some(numbers(version).ok_or("this version has no number")?)).then_some(file))
+}
+
+/// The file itself, checked, from where [`look`] found it.
+pub fn get(file: &Newer, local: Option<&Path>, told: impl FnMut(u64) -> bool) -> Result<Vec<u8>, String> {
+    match local {
+        Some(folder) => check(file, std::fs::read(folder.join(file.url.rsplit('/').next().unwrap_or(""))).map_err(|e| e.to_string())?),
+        None => download(file, told),
+    }
+}
+
+/// The player would rather play: it is not asked again for a week, unless a newer one comes.
+const LATER: u64 = 7 * 24 * 3600;
+const PUT_OFF: &str = "update-later.txt";
+
+pub fn put_off(home: &Path, file: &Newer, now: u64) {
+    let _ = std::fs::write(home.join(PUT_OFF), format!("{} {now}\n", file.version));
+}
+
+pub fn is_put_off(home: &Path, file: &Newer, now: u64) -> bool {
+    let text = std::fs::read_to_string(home.join(PUT_OFF)).unwrap_or_default();
+    let mut words = text.split_whitespace();
+    // (A clock set back does not put it off for longer.)
+    words.next() == Some(&file.version) && words.next().and_then(|t| t.parse().ok()).is_some_and(|then: u64| (then..then.saturating_add(LATER)).contains(&now))
+}
+
+/// The program before the update goes, once this one has shown that it works.
+pub fn tidy(app: &Path) {
+    let _ = std::fs::remove_file(app.join(OLD));
+    let _ = std::fs::remove_file(app.join(NEW));
 }
 
 /// Downloads `file` and checks it. `told` as for [`fetch`].
 pub fn download(file: &Newer, told: impl FnMut(u64) -> bool) -> Result<Vec<u8>, String> {
-    let bytes = fetch(&file.url, told)?;
+    check(file, fetch(&file.url, told)?)
+}
+
+fn check(file: &Newer, bytes: Vec<u8>) -> Result<Vec<u8>, String> {
     let sha256: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
     if bytes.len() as u64 != file.size || sha256 != file.sha256 {
         return Err("the download did not arrive whole".into());

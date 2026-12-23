@@ -253,3 +253,8 @@ Run 2 crashed, but told more:
 
 Run 3: the kernel's random numbers work, 64 bytes a call. The connection opened, then `sceNetSetsockopt` refused the time to
 wait for an answer (0x80410116, "invalid"). The updater now asks without waiting, again and again, and keeps the time itself.
+
+Run 4: **it works.** GitHub answered over a secure connection, 36.6 MB came in 7.1 s (5.1 MB/s) and its SHA-256 was right.
+Sending and receiving by `sceNetSend`/`sceNetRecv` and by plain `send`/`recv` all work, waiting or not.
+
+FaceShip itself now asks at its start when a newer version is out (`updates` in `ps5.rs`). Not yet run on the console.

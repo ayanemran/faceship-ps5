@@ -17,6 +17,9 @@ They are all in /data/faceship.
 HD textures cannot be made on the PS5 yet. If FaceShip on a PC has made them, copy its folder hd/pack to
 /data/faceship/hd/pack, and they are used from the next start.
 
+When a newer version is out, FaceShip asks as it starts: X downloads it from this project's GitHub page and puts it in place, O
+plays and asks again in a week. It sends nothing about you. To never look, put --no-updates in /data/faceship/options.txt.
+
 The touchpad opens the settings. The log is /data/faceship/game.log.
 
 Please do not share your .rvz or the folder /data/faceship: they hold the game.

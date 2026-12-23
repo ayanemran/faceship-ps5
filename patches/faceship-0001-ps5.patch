@@ -1813,10 +1813,10 @@ index 03a35ce..945ca30 100644
          return;
 diff --git a/game/app/src/ps5.rs b/game/app/src/ps5.rs
 new file mode 100644
-index 0000000..b759ca3
+index 0000000..c0c3a71
 --- /dev/null
 +++ b/game/app/src/ps5.rs
-@@ -0,0 +1,378 @@
+@@ -0,0 +1,528 @@
 +//! The game as a PlayStation 5 title: a static library whose C `main` the title's start-up code
 +//! calls. Everything the player keeps is in one folder ([`HOME`]). Built with no copy of the game
 +//! (the stand-in code), it shows a test of the picture, the sound and the controllers instead.
@@ -1870,7 +1870,8 @@ index 0000000..b759ca3
 +/// A title has no command line: where everything is, then the player's own options.
 +pub fn arguments() -> Vec<String> {
 +    let at = |name: &str| format!("{HOME}/{name}");
-+    ["--disc".into(), at("extracted"), "--nand".into(), at("nand")].into_iter().chain(more_options()).collect()
++    let more = more_options().into_iter().filter(|option| option != "--no-updates");
++    ["--disc".into(), at("extracted"), "--nand".into(), at("nand")].into_iter().chain(more).collect()
 +}
 +
 +/// Called by the title's start-up code; it closes the title when this returns.
@@ -1905,7 +1906,19 @@ index 0000000..b759ca3
 +    for end in ["", ".game.csv", ".samples.csv", ".slow.csv", ".thread.csv"] {
 +        let _ = std::fs::rename(format!("{HOME}/frames.csv{end}"), format!("{HOME}/frames-before.csv{end}"));
 +    }
-+    let run = move || if trying { test() } else if !ready { first_start(unpacked) } else {
++    let run = move || {
++        if trying {
++            return test();
++        }
++        #[cfg(feature = "updates")]
++        if let Some(file) = updates::newer() {
++            return updates::offer(file);
++        }
++        if !ready {
++            return first_start(unpacked);
++        }
++        #[cfg(feature = "updates")]
++        updates::tidy();
 +        sb4_render::learn_screen();
 +        super::main()
 +    };
@@ -1943,20 +1956,45 @@ index 0000000..b759ca3
 +    })
 +}
 +
-+/// What the first start shows.
++/// What is on the screen while there is no game to draw.
 +enum Step {
 +    Looking,
-+    /// Bytes unpacked, of how many.
-+    Unpacking(u64, u64),
++    /// What goes on, how much of how much is done, and what the player should know.
++    Working(String, u64, u64, &'static str),
++    /// Cross or Circle: what about, and what each does.
++    Asking(String, String, [&'static str; 2]),
 +    Done,
 +    /// It ends here: what is wrong, and what the player can do.
 +    Stopped(String, String),
 +}
 +
-+/// There is no game to play yet: unpacks the player's disc image into [`HOME`], showing how far it
-+/// is, and opens the title again. (`unpacked`: the files are there, and no code came of them.)
-+fn first_start(unpacked: bool) -> ExitCode {
-+    eprintln!("[first start] the game is not ready: {}", if unpacked { "its program is of no use" } else { "it is not unpacked" });
++struct Screen {
++    step: Mutex<Step>,
++    /// Cross (true) or Circle, to what was asked.
++    answer: Mutex<Option<bool>>,
++}
++
++impl Screen {
++    fn say(&self, now: Step) {
++        *self.step.lock().unwrap() = now;
++    }
++
++    /// Asks, and waits for the answer.
++    #[cfg(feature = "updates")]
++    fn ask(&self, what: String, detail: String, choices: [&'static str; 2]) -> bool {
++        *self.answer.lock().unwrap() = None;
++        self.say(Step::Asking(what, detail, choices));
++        loop {
++            if let Some(answer) = self.answer.lock().unwrap().take() {
++                return answer;
++            }
++            std::thread::sleep(Duration::from_millis(10));
++        }
++    }
++}
++
++/// Does `work` with its progress on the screen, and opens the title again once it is done.
++fn on_screen(work: impl FnOnce(&Screen) + Send + 'static) -> ExitCode {
 +    let settings = sb4_settings::Settings::load_or_default();
 +    sb4_input::configure(settings.input.clone());
 +    let no_game = PathBuf::from(HOME).join("tmp/no-game");
@@ -1973,41 +2011,23 @@ index 0000000..b759ca3
 +            return ExitCode::FAILURE;
 +        }
 +    };
-+    let step = Arc::new(Mutex::new(Step::Looking));
-+    let shared = step.clone();
-+    let work = move || {
-+        let say = |now| *shared.lock().unwrap() = now;
-+        if unpacked {
-+            return say(Step::Stopped("The game's files are of another version".into(), format!("Remove {HOME}/extracted and open FaceShip again")));
-+        }
-+        let folders: Vec<PathBuf> = [PathBuf::from(HOME)].into_iter().chain((0..8).map(|n| format!("/mnt/usb{n}").into())).collect();
-+        let image = match sb4_disc::first_start::find(&folders, sb4_code::GAME_ID) {
-+            Ok(image) => image,
-+            Err(why) => return say(Step::Stopped(why, format!("Put your own Super Mario Galaxy 2 (.rvz) in {HOME} or on a USB drive. Then press X"))),
-+        };
-+        eprintln!("[first start] unpacking {}", image.display());
-+        let began = Instant::now();
-+        match sb4_disc::first_start::unpack(&image, &Path::new(HOME).join("extracted"), |done, all| say(Step::Unpacking(done, all))) {
-+            Ok(()) => {
-+                eprintln!("[first start] unpacked in {:.1} s", began.elapsed().as_secs_f64());
-+                say(Step::Done);
-+            }
-+            Err(e) => {
-+                eprintln!("[first start] {}: {e}", image.display());
-+                say(Step::Stopped(format!("It could not be unpacked: {e}"), "The console needs 2 GB free. Press X to try again".into()));
-+            }
-+        }
-+    };
++    let screen = Arc::new(Screen { step: Mutex::new(Step::Looking), answer: Mutex::new(None) });
++    let shared = screen.clone();
 +    let show = move || {
 +        let began = Instant::now();
-+        let mut held = true;
++        // (What is held as the title opens is no answer.)
++        let mut held = sb4_input::Nav { accept: true, back: true, ..Default::default() };
 +        for number in 1.. {
-+            let press = sb4_input::sample().buttons & sb4_input::button::A != 0;
++            let nav = sb4_input::nav();
++            let (yes, no) = (nav.accept && !held.accept, nav.back && !held.back);
++            held = nav;
 +            let (mut frame, again) = {
-+                let step = step.lock().unwrap();
-+                (first_picture(number, &step), matches!(*step, Step::Done) || matches!(*step, Step::Stopped(..)) && press && !held)
++                let step = screen.step.lock().unwrap();
++                if matches!(*step, Step::Asking(..)) && (yes || no) {
++                    *screen.answer.lock().unwrap() = Some(yes);
++                }
++                (first_picture(number, &step), matches!(*step, Step::Done) || matches!(*step, Step::Stopped(..)) && yes)
 +            };
-+            held = press;
 +            frame.due = Some(began + FIELD * (number + 1) as u32);
 +            sink(frame);
 +            if again {
@@ -2017,11 +2037,135 @@ index 0000000..b759ca3
 +            std::thread::sleep((began + FIELD * number as u32).saturating_duration_since(Instant::now()));
 +        }
 +    };
-+    let threads = [std::thread::Builder::new().name("unpacking".into()).stack_size(STACK).spawn(work), std::thread::Builder::new().name("first-frames".into()).spawn(show)];
++    let threads = [std::thread::Builder::new().name("first-work".into()).stack_size(STACK).spawn(move || work(&shared)), std::thread::Builder::new().name("first-frames".into()).spawn(show)];
 +    for e in threads.into_iter().filter_map(Result::err) {
 +        eprintln!("error: no thread for the first start: {e}");
 +    }
 +    display.run()
++}
++
++/// There is no game to play yet: unpacks the player's disc image into [`HOME`], showing how far it
++/// is, and opens the title again. (`unpacked`: the files are there, and no code came of them.)
++fn first_start(unpacked: bool) -> ExitCode {
++    eprintln!("[first start] the game is not ready: {}", if unpacked { "its program is of no use" } else { "it is not unpacked" });
++    on_screen(move |screen| {
++        if unpacked {
++            return screen.say(Step::Stopped("The game's files are of another version".into(), format!("Remove {HOME}/extracted and open FaceShip again")));
++        }
++        let folders: Vec<PathBuf> = [PathBuf::from(HOME)].into_iter().chain((0..8).map(|n| format!("/mnt/usb{n}").into())).collect();
++        let image = match sb4_disc::first_start::find(&folders, sb4_code::GAME_ID) {
++            Ok(image) => image,
++            Err(why) => return screen.say(Step::Stopped(why, format!("Put your own Super Mario Galaxy 2 (.rvz) in {HOME} or on a USB drive. Then press X"))),
++        };
++        eprintln!("[first start] unpacking {}", image.display());
++        let began = Instant::now();
++        let told = |done, all| screen.say(Step::Working("Unpacking your game".into(), done, all, "This is done once. Leave FaceShip open."));
++        match sb4_disc::first_start::unpack(&image, &Path::new(HOME).join("extracted"), told) {
++            Ok(()) => {
++                eprintln!("[first start] unpacked in {:.1} s", began.elapsed().as_secs_f64());
++                screen.say(Step::Done);
++            }
++            Err(e) => {
++                eprintln!("[first start] {}: {e}", image.display());
++                screen.say(Step::Stopped(format!("It could not be unpacked: {e}"), "The console needs 2 GB free. Press X to try again".into()));
++            }
++        }
++    })
++}
++
++/// The title's own updates (the kit's `converter/update`), in the version of it that makes the
++/// game's code itself. The one a PC built is built again there.
++#[cfg(feature = "updates")]
++mod updates {
++    use super::{HOME, STACK, Step, more_options, on_screen};
++    use std::path::Path;
++    use std::process::ExitCode;
++    use std::time::Duration;
++
++    /// This version's number, from the kit's build of what is shared; with none it looks for no other.
++    const VERSION: Option<&str> = option_env!("FACESHIP_PS5_VERSION");
++    /// For trying updates out: a folder that stands in for GitHub.
++    const LOCAL: Option<&str> = option_env!("FACESHIP_PS5_UPDATES");
++    const TITLE: &str = "PPSA96402";
++    const APP: &str = "/app0";
++    /// The game waits no longer than this for an answer.
++    const PATIENCE: Duration = Duration::from_millis(2500);
++    /// In the options file: never look.
++    const OFF: &str = "--no-updates";
++
++    fn now() -> u64 {
++        std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs())
++    }
++
++    /// A newer version the player has not put off.
++    pub fn newer() -> Option<update::Newer> {
++        let version = VERSION?;
++        if more_options().iter().any(|o| o == OFF) {
++            return None;
++        }
++        let (tell, told) = std::sync::mpsc::channel();
++        let look = move || _ = tell.send(update::look(version, LOCAL.map(Path::new)));
++        std::thread::Builder::new().name("updates".into()).stack_size(STACK).spawn(look).ok()?;
++        match told.recv_timeout(PATIENCE) {
++            Ok(Ok(Some(file))) if update::is_put_off(Path::new(HOME), &file, now()) => {
++                eprintln!("[updates] {} is there; put off", file.version);
++                None
++            }
++            Ok(Ok(file)) => {
++                eprintln!("[updates] this is {version}; newer: {}", file.as_ref().map_or("none", |f| &f.version));
++                file
++            }
++            Ok(Err(e)) => {
++                eprintln!("[updates] not known: {e}");
++                None
++            }
++            Err(_) => {
++                eprintln!("[updates] no answer in time");
++                None
++            }
++        }
++    }
++
++    /// Asks, and does as told. The title opens again either way.
++    pub fn offer(file: update::Newer) -> ExitCode {
++        on_screen(move |screen| {
++            let detail = if file.untried { "It was made automatically. Nobody has tried it on a PS5 yet." } else { "Your saves and settings are kept." };
++            if !screen.ask(format!("FaceShip {} is out", file.version), detail.into(), ["X: update now", "O: play now, ask in a week"]) {
++                eprintln!("[updates] put off");
++                update::put_off(Path::new(HOME), &file, now());
++                return screen.say(Step::Done);
++            }
++            let told = |done| {
++                screen.say(Step::Working("Downloading".into(), done, file.size, "Leave FaceShip open."));
++                true
++            };
++            told(0);
++            let got = update::get(&file, LOCAL.map(Path::new), told).and_then(|archive| {
++                screen.say(Step::Working("Putting it in place".into(), 1, 1, "Leave FaceShip open."));
++                update::install(&archive, TITLE, Path::new(APP))
++            });
++            match got {
++                Ok(()) => {
++                    eprintln!("[updates] {} is in place", file.version);
++                    screen.say(Step::Done);
++                }
++                Err(e) => {
++                    eprintln!("[updates] {e}");
++                    // It is not to stand between the player and the game.
++                    update::put_off(Path::new(HOME), &file, now());
++                    screen.say(Step::Stopped("The update did not work".into(), format!("{e}. Press X to play")));
++                }
++            }
++        })
++    }
++
++    /// Once the game has run a while, the program before this one is no longer needed.
++    pub fn tidy() {
++        let _ = std::thread::Builder::new().name("updates".into()).spawn(|| {
++            std::thread::sleep(Duration::from_secs(60));
++            update::tidy(Path::new(APP));
++        });
++    }
 +}
 +
 +fn first_picture(number: u64, step: &Step) -> Frame {
@@ -2038,12 +2182,18 @@ index 0000000..b759ca3
 +    say("FaceShip", 90, 6, WHITE);
 +    match step {
 +        Step::Looking => say("Looking for your disc image", 230, 3, WHITE),
-+        Step::Unpacking(done, all) => {
-+            let part = *done as f64 / (*all).max(1) as f64;
-+            say(&format!("Unpacking your game: {:.0}%", 100.0 * part), 200, 3, WHITE);
-+            say("This is done once. Leave FaceShip open.", 330, 2, SOFT);
++        Step::Working(what, done, all, note) => {
++            let part = (*done as f64 / (*all).max(1) as f64).min(1.0);
++            say(&format!("{what}: {:.0}%", 100.0 * part), 200, 3, WHITE);
++            say(note, 330, 2, SOFT);
 +            fill([120, 262, 400, 24], [40, 50, 95], None);
 +            fill([120, 262, ((400.0 * part) as i32).max(1), 24], [255, 205, 60], None);
++        }
++        Step::Asking(what, detail, choices) => {
++            say(what, 190, 3, WHITE);
++            say(detail, 245, 2, SOFT);
++            say(choices[0], 320, 2, WHITE);
++            say(choices[1], 350, 2, WHITE);
 +        }
 +        Step::Done => say("Ready. FaceShip opens again.", 230, 3, WHITE),
 +        Step::Stopped(what, now) => {
@@ -2300,10 +2450,10 @@ index 0000000..90a0230
 +}
 diff --git a/game/ps5/Cargo.toml b/game/ps5/Cargo.toml
 new file mode 100644
-index 0000000..4b6d106
+index 0000000..64d1a64
 --- /dev/null
 +++ b/game/ps5/Cargo.toml
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,41 @@
 +# The game as a PS5 title: a static library, made from the program's own source, that the kit's
 +# `title.sh` links with the graphics driver.
 +[package]
@@ -2317,6 +2467,11 @@ index 0000000..4b6d106
 +crate-type = ["staticlib"]
 +test = false
 +doctest = false
++
++[features]
++# The title looks for newer versions of itself: only the kit's version that needs no PC does, whose
++# folder.sh adds the crate for it.
++updates = []
 +
 +[dependencies]
 +sb4-code = { path = "../code/table" }

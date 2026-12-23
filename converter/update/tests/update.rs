@@ -57,6 +57,26 @@ fn releases() {
     assert!(numbers("1.10.0") > numbers("v1.9.9"));
 }
 
+#[test]
+fn asked_when_newer_and_not_put_off() {
+    let (at, new) = (folder("local"), program());
+    let zip = archive(&[("PPSA96402/eboot.bin", &new)]);
+    let sum: String = <sha2::Sha256 as sha2::Digest>::digest(&zip).iter().map(|b| format!("{b:02x}")).collect();
+    std::fs::write(at.join("FaceShip-PS5-1.3.0.zip"), &zip).unwrap();
+    std::fs::write(at.join("latest.json"), format!(r#"{{"tag_name":"v1.3.0","body":"**nobody has tried it on a PS5 yet**","assets":[{{"name":"FaceShip-PS5-Installer.exe","size":1}},
+        {{"name":"FaceShip-PS5-1.3.0.zip","size":{},"digest":"sha256:{sum}","browser_download_url":"https://github.com/ayanemran/faceship-ps5/releases/download/v1.3.0/FaceShip-PS5-1.3.0.zip"}}]}}"#, zip.len())).unwrap();
+    assert!(look("1.3.0", Some(&at)).unwrap().is_none() && look("1.10.0", Some(&at)).unwrap().is_none());
+    let file = look("1.2.9", Some(&at)).unwrap().unwrap();
+    assert!(file.untried && get(&file, Some(&at), |_| true).unwrap() == zip);
+    assert!(!is_put_off(&at, &file, 1000));
+    put_off(&at, &file, 1000);
+    assert!(is_put_off(&at, &file, 2000) && !is_put_off(&at, &file, 999) && !is_put_off(&at, &file, 1000 + 8 * 24 * 3600));
+    assert!(!is_put_off(&at, &Newer { version: "1.3.1".into(), ..file.clone() }, 2000));
+    std::fs::write(at.join("FaceShip-PS5-1.3.0.zip"), &zip[1..]).unwrap();
+    assert!(get(&file, Some(&at), |_| true).is_err());
+    std::fs::remove_dir_all(at).unwrap();
+}
+
 /// Over the network: `cargo test -- --ignored`.
 #[test]
 #[ignore]

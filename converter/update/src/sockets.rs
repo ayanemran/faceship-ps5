@@ -1,6 +1,7 @@
 //! The connection to a server. On the PS5 it goes by the system's own calls, sceNet: with those
 //! of Rust's std the first request was refused (error 13), though a plain socket and connect are not.
 
+#[cfg(not(target_os = "freebsd"))]
 use std::net::SocketAddr;
 use std::time::Duration;
 use ureq::unversioned::transport::{Buffers, ConnectionDetails, Connector, Either, LazyBuffers, NextTimeout, Transport};

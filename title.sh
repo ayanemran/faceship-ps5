@@ -19,7 +19,7 @@ kind=${1:-test}
 case $kind in test) id=PPSA96401 ;; game) id=PPSA96402 ;; code) id=PPSA96403 ;; converted) id=PPSA96405 ;; share) id=PPSA96402 ;; update) id=PPSA96406 ;; *) echo "usage: title.sh test|game|code|converted|share|update" >&2; exit 2 ;; esac
 out="$work/title-$kind"; folder=game
 [[ $kind != converted ]] || { kind=game folder=game-converted; "$here/converter/folder.sh"; export FACESHIP_HOME=/data/faceship-test; }
-share=; [[ $kind != share ]] || { share=1 kind=game folder=game-converted; "$here/converter/folder.sh"; unset FACESHIP_HOME; }
+share=; [[ $kind != share ]] || { share=1 kind=game folder=game-converted; "$here/converter/folder.sh"; unset FACESHIP_HOME; export FACESHIP_PS5_VERSION=${FACESHIP_PS5_VERSION:-$(cat "$here/VERSION")}; }
 mkdir -p "$out"
 for f in "$archive" "$tool" "$vk/runtime/libc.prx"; do [[ -e $f ]] || { echo "missing $f: run ./driver.sh" >&2; exit 2; }; done
 
