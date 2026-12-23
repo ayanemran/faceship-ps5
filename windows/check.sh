@@ -11,7 +11,7 @@ rustup component add llvm-tools 2>/dev/null; tools="$(rustc --print sysroot)/lib
 
 # A copy of the source, so that the stand-in never mixes with a player's own code.
 rm -rf "$work/check-src"; mkdir "$work/check-src"
-git -C "$work/Faceship" ls-files -co --exclude-standard | grep -v '^android/' | tar -C "$work/Faceship" -cf - -T - | tar -C "$work/check-src" -xf -
+git -C "$work/Faceship" ls-files -co --exclude-standard | grep -vE '^(android|game-converted)/' | tar -C "$work/Faceship" -cf - -T - | tar -C "$work/check-src" -xf -
 game="$work/check-src/game"; mkdir -p "$game/code"; cp -r "$game/stand-in" "$game/code/table"
 for l in "bzip2 bz2" "lzma lzma"; do set -- $l; printf '[target.%s.%s]\nrustc-link-lib = ["static=%s"]\nrustc-link-search = ["native=%s"]\n' $T $1 $2 "$kit/lib"; done > "$out/libs.toml"
 (cd "$game" && cargo --config "$out/libs.toml" build --release --ignore-rust-version -Z build-std=std,panic_unwind --target $T -p sb4-game-ps5)

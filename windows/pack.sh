@@ -17,7 +17,7 @@ licences() {
 make_pack() {
   local pack=$2 list same
   # The source as git knows it: game/code and extracted are ignored there, so they cannot get in.
-  list="$work/$pack.list"; git -C "$ship" ls-files -co --exclude-standard | grep -v '^android/' | sort > "$list"
+  list="$work/$pack.list"; git -C "$ship" ls-files -co --exclude-standard | grep -vE '^(android|game-converted)/' | sort > "$list"
   if grep -E '^(game/code|extracted|hd)/|\.(rvz|iso|wbfs|dol)$' "$list"; then echo "files of the game in the source" >&2; exit 1; fi
   same=(--owner=0 --group=0 --numeric-owner --mtime=@0 --sort=name --format=gnu)
   tar "${same[@]}" -C "$ship" --transform 's,^,src/,' -cf "$work/$pack.tar" -T "$list"
