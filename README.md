@@ -101,7 +101,8 @@ Theater, and stop if it does.
 | Create or Options, held for a second | puts the view in front of you again |
 
 The headset runs at 120 Hz with 60 pictures a second, which is the game's own speed. HDR and the 120 fps of the TV are not used there. If the headset
-is off or cannot be used, the game opens on the TV; `/data/faceship/headset.log` then says more.
+is off or cannot be used, the game should open on the TV, but that has not been tried yet. If it does not open, turn the headset on, or
+change `enabled = true` to `enabled = false` under `[vr]` in `/data/faceship/settings.toml`. `/data/faceship/headset.log` says more.
 
 If you had FaceShip before version 1.4.0 and the headset is not found, delete FaceShip's tile on the home screen and let ShadowMountPlus add it again:
 the PS5 may still have the old title's settings.
