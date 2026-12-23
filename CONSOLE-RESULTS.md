@@ -278,5 +278,7 @@ By the log, 2 min 50 s: mostly 58 to 60 a second in all three views; the card 9 
 The left Sense's Create opens the settings menu (both sticks held do too). It uses the usual title's
 folder. PS5XR's log is `/data/faceship/headset.log`.
 
-`./title.sh both` (PPSA96409), one title for the TV and the headset, not run yet: `attribute3` is the VR title's without 0x800
+`./title.sh both` (PPSA96409), one title for the TV and the headset: "both work beautifully". `attribute3` is the VR title's without 0x800
 ("for the headset only"), and VR mode in the settings, followed by Restart Game, chooses.
+By the logs: it reopened itself four times, between the TV and the headset, and PS5XR shut down cleanly both times. The TV still had
+3840x2160 at 119.88 Hz with HDR10; the headset 59 to 60 a second after the first 15 s. Opening it with the headset off is not known to be tried.
