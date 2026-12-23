@@ -193,3 +193,15 @@ The driver and the packaging are done. Next: FaceShip's own code.
   10.6 to 12.7 ms a picture, really too much for 120. Which scenes those were is not known (likely the title and menus).
 - Saves load after the game is closed and opened again. The home screen shows the icon and background made from the disc, once
   the tile was deleted and ShadowMountPlus had added it again; `/data/faceship` was left as it was.
+
+## Building the game on the console: may a title make code, and is simple code fast enough? (2026-12-22)
+- `./title.sh code` (PPSA96403): a title can make memory runnable and run its own code there: flexible memory
+  (`sceKernelMapNamedFlexibleMemory`, then `sceKernelMprotect` to read and run), and direct memory the same way, 64 KB
+  and 96 MB each. Asking for runnable memory at once gives memory that faults; the system's JIT memory is refused (0x80020001).
+- A title can write a program file in /app0, but opening one by `sceSystemServiceLoadExec("/app0/made.bin")` is not shown to
+  work: what opened was the unchanged program. Replacing eboot.bin itself was not tried.
+- Speed: the game's code built with every guest instruction kept apart (nothing remembered between them), as a simple
+  converter would make it, against the usual build. The same level for about 2.5 minutes each, speeding up left out:
+  the game thread's time per frame, median 10.2 ms usual, 10.5 ms simple; 99%: 15.0 and 16.4 ms; over 16.7 ms: 0.12% and
+  0.50% of frames. Both at 120. It is LLVM's work held back, not a real converter, which may be slower.
+- The controller's speaker opens (port type 4, mono) with no error. Not yet heard on the controller itself.
