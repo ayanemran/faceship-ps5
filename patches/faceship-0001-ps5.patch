@@ -135,6 +135,85 @@ index b75f9f6..90928ce 100644
      /// Drops what is waiting (the remote's speaker was switched off or muted); what has been
      /// taken in plays out, a few milliseconds of it, and ends there.
      pub fn clear(&mut self) {
+diff --git a/crates/disc/src/first_start.rs b/crates/disc/src/first_start.rs
+new file mode 100644
+index 0000000..957ef7d
+--- /dev/null
++++ b/crates/disc/src/first_start.rs
+@@ -0,0 +1,61 @@
++//! For a system where FaceShip itself unpacks the player's disc image, as it first starts (the
++//! PlayStation 5): finding the image, and unpacking it with a count of the bytes done.
++
++use crate::wii::DiscHeader;
++use crate::{Error, Result, extract_opened, extracted_size, open_image};
++use std::fs;
++use std::path::{Path, PathBuf};
++
++/// The endings of the disc images this crate reads.
++const ENDINGS: [&str; 5] = ["rvz", "wia", "wbfs", "ciso", "iso"];
++
++/// The first image of the game `id` in `folders`, looked through in order (not the folders in
++/// them). The error says, for a player, why there is none.
++pub fn find(folders: &[PathBuf], id: &str) -> std::result::Result<PathBuf, String> {
++    let mut other = None;
++    for folder in folders {
++        let Ok(entries) = fs::read_dir(folder) else { continue };
++        let mut images: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| is_image(p)).collect();
++        images.sort();
++        for image in images {
++            let name = image.file_name().unwrap_or_default().to_string_lossy().into_owned();
++            let why = match open_image(&image).and_then(|mut disc| Ok((DiscHeader::read(disc.as_mut())?, disc.keeps_decrypted()))) {
++                Ok((header, _)) if header.game_id != id => format!("{name} is {}, not {id}", header.game_id),
++                Ok((header, decrypted)) if !decrypted && !header.encryption_disabled => format!("{name} is encrypted: convert it to RVZ with Dolphin"),
++                Ok(_) => return Ok(image),
++                Err(e) => format!("{name} could not be read: {e}"),
++            };
++            eprintln!("[disc] {}: {why}", image.display());
++            other.get_or_insert(why);
++        }
++    }
++    Err(other.unwrap_or_else(|| "no disc image was found".into()))
++}
++
++fn is_image(path: &Path) -> bool {
++    path.extension().is_some_and(|end| ENDINGS.iter().any(|e| end.eq_ignore_ascii_case(e)))
++}
++
++/// Unpacks `image` into `out`, which passes for whole only once it is (see
++/// [`crate::extract_partition`]); one broken off is simply done over. `progress` is told the bytes
++/// done and of how many.
++pub fn unpack(image: &Path, out: &Path, mut progress: impl FnMut(u64, u64)) -> Result<()> {
++    let mut disc = open_image(image)?;
++    let total = extracted_size(disc.as_mut(), None)?;
++    let (mut done, mut before) = (0, None::<PathBuf>);
++    progress(0, total);
++    let files = out.join("files");
++    let written = extract_opened(disc.as_mut(), None, out, |_, _, path| {
++        // Each file as it is whole.
++        if let Some(file) = before.replace(files.join(path)) {
++            done += fs::metadata(file)?.len();
++            progress(done, total);
++        }
++        Ok(())
++    })?;
++    if written.bytes != total {
++        return Err(Error::Format(format!("{} bytes were unpacked of {total}", written.bytes)));
++    }
++    progress(total, total);
++    Ok(())
++}
+diff --git a/crates/disc/src/lib.rs b/crates/disc/src/lib.rs
+index 37b3302..b9fdb0d 100644
+--- a/crates/disc/src/lib.rs
++++ b/crates/disc/src/lib.rs
+@@ -8,6 +8,7 @@
+ mod aes;
+ mod container;
+ mod extract;
++pub mod first_start;
+ mod fst;
+ mod replaced;
+ pub mod text;
 diff --git a/crates/hw/src/crash.rs b/crates/hw/src/crash.rs
 index a953a96..f42729d 100644
 --- a/crates/hw/src/crash.rs
@@ -446,13 +525,15 @@ index 69bf4f1..eb462d9 100644
      /// it. Light cast on the ground that wraps around is the later frame's.
      #[test]
 diff --git a/crates/render/src/lib.rs b/crates/render/src/lib.rs
-index 0337e1c..fc112d7 100644
+index 0337e1c..aa98638 100644
 --- a/crates/render/src/lib.rs
 +++ b/crates/render/src/lib.rs
-@@ -52,6 +52,17 @@ mod window;
+@@ -51,7 +51,18 @@ pub use watch::drawing_now;
+ mod window;
  
  pub use renderer::{Dump, PathTracing, Settings, shoot};
- use sb4_gx::FrameSink;
+-use sb4_gx::FrameSink;
++pub use sb4_gx::FrameSink;
 +#[cfg(ps5)]
 +pub use gpu::learn_screen;
 +
@@ -1732,10 +1813,10 @@ index 03a35ce..945ca30 100644
          return;
 diff --git a/game/app/src/ps5.rs b/game/app/src/ps5.rs
 new file mode 100644
-index 0000000..6056ad8
+index 0000000..b759ca3
 --- /dev/null
 +++ b/game/app/src/ps5.rs
-@@ -0,0 +1,249 @@
+@@ -0,0 +1,378 @@
 +//! The game as a PlayStation 5 title: a static library whose C `main` the title's start-up code
 +//! calls. Everything the player keeps is in one folder ([`HOME`]). Built with no copy of the game
 +//! (the stand-in code), it shows a test of the picture, the sound and the controllers instead.
@@ -1744,15 +1825,20 @@ index 0000000..6056ad8
 +use std::ffi::{c_char, c_int};
 +use std::path::{Path, PathBuf};
 +use std::process::ExitCode;
++use std::sync::{Arc, Mutex};
 +use std::time::{Duration, Instant};
 +
++#[path = "ps5_words.rs"]
++mod words;
++
 +/// Settings, saves (`nand`), the game's files (`extracted`) and crash reports.
-+const HOME: &str = "/data/faceship";
-+/// The saves' folder. (A title for trying things out has one of its own, so that it leaves the player's be.)
-+const NAND: &str = match option_env!("FACESHIP_NAND") {
-+    Some(name) => name,
-+    None => "nand",
++/// (A title for trying things out has a folder of its own, so that it leaves the player's be.)
++const HOME: &str = match option_env!("FACESHIP_HOME") {
++    Some(folder) => folder,
++    None => "/data/faceship",
 +};
++/// The game's program, the last of its files to be unpacked.
++const PROGRAM: &str = "extracted/sys/main.dol";
 +/// Further options, one a line, as on a PC's command line (`-v`); for trying things out.
 +const MORE_OPTIONS: &str = "options.txt";
 +/// The window thread's stack: a title's first thread has 2 MB, a PC's 8.
@@ -1784,7 +1870,7 @@ index 0000000..6056ad8
 +/// A title has no command line: where everything is, then the player's own options.
 +pub fn arguments() -> Vec<String> {
 +    let at = |name: &str| format!("{HOME}/{name}");
-+    ["--disc".into(), at("extracted"), "--nand".into(), at(NAND)].into_iter().chain(more_options()).collect()
++    ["--disc".into(), at("extracted"), "--nand".into(), at("nand")].into_iter().chain(more_options()).collect()
 +}
 +
 +/// Called by the title's start-up code; it closes the title when this returns.
@@ -1795,25 +1881,31 @@ index 0000000..6056ad8
 +        // Standard error goes to the system's log.
 +        ps5_klog_capture_stderr(c"[faceship] ".as_ptr());
 +        sceSystemServiceHideSplashScreen();
-+        for (name, value) in [("HOME", HOME), (sb4_settings::LAUNCHER_DATA, HOME), ("TMPDIR", "/data/faceship/tmp"), ("SB4_HD_PACK", "/data/faceship/hd/pack")] {
++        let at = |name: &str| format!("{HOME}/{name}");
++        let pack = Some(at("hd/pack")).filter(|pack| Path::new(pack).is_dir()).unwrap_or("/data/faceship/hd/pack".into());
++        for (name, value) in [("HOME", HOME.into()), (sb4_settings::LAUNCHER_DATA, HOME.into()), ("TMPDIR", at("tmp")), ("SB4_HD_PACK", pack), ("FACESHIP_DOL", at(PROGRAM))] {
 +            std::env::set_var(name, value);
 +        }
 +        // Path tracing is left for later.
 +        std::env::set_var("SB4_RAY_TRACING", "off");
 +    }
-+    for folder in ["tmp", NAND] {
++    for folder in ["tmp", "nand"] {
 +        if let Err(e) = std::fs::create_dir_all(Path::new(HOME).join(folder)) {
 +            eprintln!("{HOME}/{folder} could not be made: {e}");
 +        }
 +    }
-+    if !sb4_code::FUNCTIONS.is_empty() {
++    // (The stand-in code, which is of no game, starts nowhere.)
++    let trying = sb4_code::ENTRY_POINT == 0;
++    let unpacked = Path::new(HOME).join(PROGRAM).is_file();
++    let ready = !trying && unpacked && !sb4_code::FUNCTIONS.is_empty();
++    if ready {
 +        eprintln!("FaceShip starts");
 +    }
 +    // The timings of the run before are kept (`--frame-log` writes anew each time).
 +    for end in ["", ".game.csv", ".samples.csv", ".slow.csv", ".thread.csv"] {
 +        let _ = std::fs::rename(format!("{HOME}/frames.csv{end}"), format!("{HOME}/frames-before.csv{end}"));
 +    }
-+    let run = || if sb4_code::FUNCTIONS.is_empty() { test() } else {
++    let run = move || if trying { test() } else if !ready { first_start(unpacked) } else {
 +        sb4_render::learn_screen();
 +        super::main()
 +    };
@@ -1826,6 +1918,142 @@ index 0000000..6056ad8
 +        }
 +        _ => 1,
 +    }
++}
++
++/// FaceShip's window with no game behind it.
++fn window(render: sb4_render::Settings, settings: &sb4_settings::Settings, game_files: PathBuf) -> Result<(sb4_render::Display, sb4_render::FrameSink), String> {
++    use sb4_settings::Settings;
++    sb4_render::create(sb4_render::Options {
++        title: "FaceShip".into(),
++        settings: render,
++        aspect_from_window: false,
++        display: settings.display.clone(),
++        validation: false,
++        background: false,
++        overlay: sb4_settings::PerformanceOverlay::Off,
++        game_files,
++        vr: None,
++        settings_file: Some(Settings::default_path()),
++        hd_keys: None,
++        hd_pack_built: false,
++        texture_pack_files: None,
++        menu_host: None,
++        hdr_calibration: false,
++        early_start: None,
++    })
++}
++
++/// What the first start shows.
++enum Step {
++    Looking,
++    /// Bytes unpacked, of how many.
++    Unpacking(u64, u64),
++    Done,
++    /// It ends here: what is wrong, and what the player can do.
++    Stopped(String, String),
++}
++
++/// There is no game to play yet: unpacks the player's disc image into [`HOME`], showing how far it
++/// is, and opens the title again. (`unpacked`: the files are there, and no code came of them.)
++fn first_start(unpacked: bool) -> ExitCode {
++    eprintln!("[first start] the game is not ready: {}", if unpacked { "its program is of no use" } else { "it is not unpacked" });
++    let settings = sb4_settings::Settings::load_or_default();
++    sb4_input::configure(settings.input.clone());
++    let no_game = PathBuf::from(HOME).join("tmp/no-game");
++    let _ = std::fs::create_dir_all(&no_game);
++    let mut render = sb4_render::example_settings();
++    render.aspect = 16.0 / 9.0;
++    render.vsync = sb4_settings::Vsync::On;
++    render.interpolate = false;
++    render.cache_dir = Some(HOME.into());
++    let (display, mut sink) = match window(render, &settings, no_game) {
++        Ok(made) => made,
++        Err(e) => {
++            eprintln!("error: {e}");
++            return ExitCode::FAILURE;
++        }
++    };
++    let step = Arc::new(Mutex::new(Step::Looking));
++    let shared = step.clone();
++    let work = move || {
++        let say = |now| *shared.lock().unwrap() = now;
++        if unpacked {
++            return say(Step::Stopped("The game's files are of another version".into(), format!("Remove {HOME}/extracted and open FaceShip again")));
++        }
++        let folders: Vec<PathBuf> = [PathBuf::from(HOME)].into_iter().chain((0..8).map(|n| format!("/mnt/usb{n}").into())).collect();
++        let image = match sb4_disc::first_start::find(&folders, sb4_code::GAME_ID) {
++            Ok(image) => image,
++            Err(why) => return say(Step::Stopped(why, format!("Put your own Super Mario Galaxy 2 (.rvz) in {HOME} or on a USB drive. Then press X"))),
++        };
++        eprintln!("[first start] unpacking {}", image.display());
++        let began = Instant::now();
++        match sb4_disc::first_start::unpack(&image, &Path::new(HOME).join("extracted"), |done, all| say(Step::Unpacking(done, all))) {
++            Ok(()) => {
++                eprintln!("[first start] unpacked in {:.1} s", began.elapsed().as_secs_f64());
++                say(Step::Done);
++            }
++            Err(e) => {
++                eprintln!("[first start] {}: {e}", image.display());
++                say(Step::Stopped(format!("It could not be unpacked: {e}"), "The console needs 2 GB free. Press X to try again".into()));
++            }
++        }
++    };
++    let show = move || {
++        let began = Instant::now();
++        let mut held = true;
++        for number in 1.. {
++            let press = sb4_input::sample().buttons & sb4_input::button::A != 0;
++            let (mut frame, again) = {
++                let step = step.lock().unwrap();
++                (first_picture(number, &step), matches!(*step, Step::Done) || matches!(*step, Step::Stopped(..)) && press && !held)
++            };
++            held = press;
++            frame.due = Some(began + FIELD * (number + 1) as u32);
++            sink(frame);
++            if again {
++                restart();
++                sb4_render::exit(0);
++            }
++            std::thread::sleep((began + FIELD * number as u32).saturating_duration_since(Instant::now()));
++        }
++    };
++    let threads = [std::thread::Builder::new().name("unpacking".into()).stack_size(STACK).spawn(work), std::thread::Builder::new().name("first-frames".into()).spawn(show)];
++    for e in threads.into_iter().filter_map(Result::err) {
++        eprintln!("error: no thread for the first start: {e}");
++    }
++    display.run()
++}
++
++fn first_picture(number: u64, step: &Step) -> Frame {
++    let screen = Rect { x: 0, y: 0, width: 640, height: 480 };
++    let mut frame = Frame::default();
++    let mut fill = |[x, y, width, height]: [i32; 4], [r, g, b]: [u8; 3], depth| {
++        let rect = Rect { x: x as _, y: y as _, width: width as _, height: height as _ };
++        frame.commands.push(Command::Clear(Clear { rect, color: [r, g, b, 255], clear_color: true, clear_alpha: true, depth }));
++    };
++    const WHITE: [u8; 3] = [235; 3];
++    const SOFT: [u8; 3] = [150, 165, 200];
++    fill([0, 0, 640, 480], [10, 14, 40], Some(1.0));
++    let mut say = |text: &str, y, dot, color| words::words(text, y, dot).into_iter().for_each(|rect| fill(rect, color, None));
++    say("FaceShip", 90, 6, WHITE);
++    match step {
++        Step::Looking => say("Looking for your disc image", 230, 3, WHITE),
++        Step::Unpacking(done, all) => {
++            let part = *done as f64 / (*all).max(1) as f64;
++            say(&format!("Unpacking your game: {:.0}%", 100.0 * part), 200, 3, WHITE);
++            say("This is done once. Leave FaceShip open.", 330, 2, SOFT);
++            fill([120, 262, 400, 24], [40, 50, 95], None);
++            fill([120, 262, ((400.0 * part) as i32).max(1), 24], [255, 205, 60], None);
++        }
++        Step::Done => say("Ready. FaceShip opens again.", 230, 3, WHITE),
++        Step::Stopped(what, now) => {
++            say(what, 190, 3, WHITE);
++            say(now, 330, 2, SOFT);
++        }
++    }
++    frame.commands.push(Command::Present { source: screen, filter: CopyFilter::NONE, gamma: 1.0 });
++    (frame.number, frame.picture) = (number, number);
++    frame
 +}
 +
 +/// The time between two of the Wii's pictures (59.94 a second).
@@ -1868,25 +2096,7 @@ index 0000000..6056ad8
 +    if options.iter().any(|o| o == "--fsr") {
 +        render.upscaler = Upscaler::Fsr;
 +    }
-+    let made = sb4_render::create(sb4_render::Options {
-+        title: "FaceShip".into(),
-+        settings: render,
-+        aspect_from_window: false,
-+        display: settings.display.clone(),
-+        validation: false,
-+        background: false,
-+        overlay: sb4_settings::PerformanceOverlay::Fps,
-+        game_files,
-+        vr: None,
-+        settings_file: Some(Settings::default_path()),
-+        hd_keys: None,
-+        hd_pack_built: false,
-+        texture_pack_files: None,
-+        menu_host: None,
-+        hdr_calibration: false,
-+        early_start: None,
-+    });
-+    let (display, mut sink) = match made {
++    let (display, mut sink) = match window(render, &settings, game_files) {
 +        Ok(made) => made,
 +        Err(e) => {
 +            eprintln!("FAIL: the renderer: {e}");
@@ -1985,12 +2195,115 @@ index 0000000..6056ad8
 +    (frame.number, frame.picture) = (number, number);
 +    frame
 +}
+diff --git a/game/app/src/ps5_words.rs b/game/app/src/ps5_words.rs
+new file mode 100644
+index 0000000..90a0230
+--- /dev/null
++++ b/game/app/src/ps5_words.rs
+@@ -0,0 +1,97 @@
++//! Words on the screen before there is any of the game to draw them with: small rectangles, from a
++//! plain font of five by seven dots.
++
++/// The seven rows of each character, from the top; a row's five dots are its lowest bits.
++const FONT: &[(char, [u8; 7])] = &[
++    ('A', [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11]),
++    ('B', [0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E]),
++    ('C', [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E]),
++    ('D', [0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E]),
++    ('E', [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F]),
++    ('F', [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10]),
++    ('G', [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F]),
++    ('H', [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11]),
++    ('I', [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E]),
++    ('J', [0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C]),
++    ('K', [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11]),
++    ('L', [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F]),
++    ('M', [0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11]),
++    ('N', [0x11, 0x11, 0x19, 0x15, 0x13, 0x11, 0x11]),
++    ('O', [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E]),
++    ('P', [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10]),
++    ('Q', [0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D]),
++    ('R', [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11]),
++    ('S', [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E]),
++    ('T', [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04]),
++    ('U', [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E]),
++    ('V', [0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04]),
++    ('W', [0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0A]),
++    ('X', [0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11]),
++    ('Y', [0x11, 0x11, 0x11, 0x0A, 0x04, 0x04, 0x04]),
++    ('Z', [0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F]),
++    ('0', [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E]),
++    ('1', [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E]),
++    ('2', [0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F]),
++    ('3', [0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E]),
++    ('4', [0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02]),
++    ('5', [0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E]),
++    ('6', [0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E]),
++    ('7', [0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08]),
++    ('8', [0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E]),
++    ('9', [0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C]),
++    ('.', [0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C]),
++    (',', [0x00, 0x00, 0x00, 0x00, 0x0C, 0x04, 0x08]),
++    (':', [0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x0C, 0x00]),
++    ('/', [0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x00]),
++    ('-', [0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00]),
++    ('_', [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1F]),
++    ('%', [0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03]),
++    ('(', [0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02]),
++    (')', [0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08]),
++];
++
++/// The game's picture is 640 by 480 points, drawn as wide as the screen: a point is wider than high.
++pub const WIDTH: i32 = 640;
++
++/// How wide `text` is with dots `dot` points wide.
++fn width(text: &str, dot: i32) -> i32 {
++    6 * dot * text.chars().count() as i32 - dot
++}
++
++/// The rectangles (x, y, width, height) of `text`, in the middle of the screen from `y` down, its
++/// dots `dot` points wide. What is too long is broken at a space, and goes on below.
++pub fn words(text: &str, y: i32, dot: i32) -> Vec<[i32; 4]> {
++    let high = dot * 4 / 3;
++    let mut lines = vec![String::new()];
++    for word in text.split_whitespace() {
++        let line = lines.last_mut().unwrap();
++        let longer = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
++        if line.is_empty() || width(&longer, dot) <= WIDTH - 60 {
++            *line = longer;
++        } else {
++            lines.push(word.to_string());
++        }
++    }
++    let mut out = Vec::new();
++    for (line, y) in lines.iter().zip((y..).step_by((11 * high) as usize)) {
++        let mut x = (WIDTH - width(line, dot)) / 2;
++        for c in line.chars() {
++            let rows = FONT.iter().find(|f| f.0 == c.to_ascii_uppercase()).map_or([0; 7], |f| f.1);
++            for (row, bits) in rows.into_iter().enumerate() {
++                // A row's neighbouring dots are one rectangle.
++                let mut dots = (0..5).filter(|i| bits & (16 >> i) != 0).peekable();
++                while let Some(first) = dots.next() {
++                    let mut last = first;
++                    while let Some(next) = dots.next_if_eq(&(last + 1)) {
++                        last = next;
++                    }
++                    out.push([x + first * dot, y + row as i32 * high, (last - first + 1) * dot, high]);
++                }
++            }
++            x += 6 * dot;
++        }
++    }
++    // Off the screen there is nothing to clear.
++    out.retain(|r| r[0] >= 0 && r[1] >= 0 && r[0] + r[2] <= WIDTH && r[1] + r[3] <= 480);
++    out
++}
 diff --git a/game/ps5/Cargo.toml b/game/ps5/Cargo.toml
 new file mode 100644
-index 0000000..546d6d5
+index 0000000..4b6d106
 --- /dev/null
 +++ b/game/ps5/Cargo.toml
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,36 @@
 +# The game as a PS5 title: a static library, made from the program's own source, that the kit's
 +# `title.sh` links with the graphics driver.
 +[package]
@@ -2008,6 +2321,7 @@ index 0000000..546d6d5
 +[dependencies]
 +sb4-code = { path = "../code/table" }
 +sb4-runtime = { path = "../../crates/runtime" }
++sb4-disc = { path = "../../crates/disc" }
 +sb4-dol = { path = "../../crates/dol" }
 +sb4-hw = { path = "../../crates/hw" }
 +sb4-interp = { path = "../../crates/interp" }

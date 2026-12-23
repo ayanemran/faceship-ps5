@@ -3,8 +3,8 @@
 # title.sh game : FaceShip itself, to work/dist/PPSA96402. Without the game's recompiled code in
 #                 work/Faceship/game/code it is a test of FaceShip's picture, sound and controllers.
 # title.sh converted : FaceShip with the converter (converter/) in place of the recompiled code, to
-#                 work/dist/PPSA96405: it makes the game's code itself, from /data/faceship/extracted,
-#                 as it starts. Its saves are apart, in /data/faceship/nand-converted.
+#                 work/dist/PPSA96405: it unpacks the player's disc image and makes the game's code itself.
+#                 All it keeps is apart from the usual title's, in /data/faceship-test.
 # title.sh code : a small test of whether a title may run code it made itself, to work/dist/PPSA96403
 # All after ./driver.sh setup and release.
 # The link follows PS5_Vulkan's build-radv-title.sh; the import check is PS5_MarioGalaxy's idea.
@@ -15,7 +15,7 @@ archive="$vk/.deps/native/radv-release/lib/libvulkan_radeon.ps5.a"
 kind=${1:-test}
 case $kind in test) id=PPSA96401 ;; game) id=PPSA96402 ;; code) id=PPSA96403 ;; converted) id=PPSA96405 ;; *) echo "usage: title.sh test|game|code|converted" >&2; exit 2 ;; esac
 out="$work/title-$kind"; folder=game
-[[ $kind != converted ]] || { kind=game folder=game-converted; "$here/converter/folder.sh"; export FACESHIP_NAND=nand-converted; }
+[[ $kind != converted ]] || { kind=game folder=game-converted; "$here/converter/folder.sh"; export FACESHIP_HOME=/data/faceship-test; }
 mkdir -p "$out"
 for f in "$archive" "$tool" "$vk/runtime/libc.prx"; do [[ -e $f ]] || { echo "missing $f: run ./driver.sh" >&2; exit 2; }; done
 

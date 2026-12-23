@@ -13,6 +13,7 @@ sb4-ppc = { path = "../work/Faceship/crates/ppc" }
 libc = "0.2"
 
 [dev-dependencies]
+sb4-disc = { path = "../work/Faceship/crates/disc" }
 sb4-interp-check = { path = "../work/Faceship/crates/interp-check" }
 sb4-dol = { path = "../work/Faceship/crates/dol" }
 
