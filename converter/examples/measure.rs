@@ -16,9 +16,9 @@ fn main() {
     eprintln!("converted {} instructions to {} bytes in {:.2?}", image.stats.instructions, image.code.len(), start.elapsed());
     let start = Instant::now();
     fn no_hook(_: &mut sb4_runtime::Cpu) {}
-    let loaded = converter::Loaded::new(&image, |_| Some(no_hook)).unwrap();
-    eprintln!("loaded {} functions in {:.2?}", loaded.functions().len(), start.elapsed());
     let mut asked: Vec<_> = image.stats.asked.iter().map(|(name, n)| (*n, *name)).collect();
+    let loaded = converter::Loaded::new(image, |_| Some(no_hook)).unwrap();
+    eprintln!("loaded {} functions in {:.2?}", loaded.functions().len(), start.elapsed());
     asked.sort_unstable_by(|a, b| b.cmp(a));
     eprintln!("left to the interpreter: {asked:?}");
 }

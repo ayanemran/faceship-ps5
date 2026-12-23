@@ -2,6 +2,9 @@
 # title.sh test : the small test title, to work/dist/PPSA96401
 # title.sh game : FaceShip itself, to work/dist/PPSA96402. Without the game's recompiled code in
 #                 work/Faceship/game/code it is a test of FaceShip's picture, sound and controllers.
+# title.sh converted : FaceShip with the converter (converter/) in place of the recompiled code, to
+#                 work/dist/PPSA96405: it makes the game's code itself, from /data/faceship/extracted,
+#                 as it starts. Its saves are apart, in /data/faceship/nand-converted.
 # title.sh code : a small test of whether a title may run code it made itself, to work/dist/PPSA96403
 # All after ./driver.sh setup and release.
 # The link follows PS5_Vulkan's build-radv-title.sh; the import check is PS5_MarioGalaxy's idea.
@@ -10,8 +13,10 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd); work="$here/work"; vk=
 sdk="$vk/.deps/native/ps5-payload-sdk"; native="$vk/tooling/native"; tool="$vk/build/host/ps5-native-tool"
 archive="$vk/.deps/native/radv-release/lib/libvulkan_radeon.ps5.a"
 kind=${1:-test}
-case $kind in test) id=PPSA96401 ;; game) id=PPSA96402 ;; code) id=PPSA96403 ;; *) echo "usage: title.sh test|game|code" >&2; exit 2 ;; esac
-out="$work/title-$kind"; mkdir -p "$out"
+case $kind in test) id=PPSA96401 ;; game) id=PPSA96402 ;; code) id=PPSA96403 ;; converted) id=PPSA96405 ;; *) echo "usage: title.sh test|game|code|converted" >&2; exit 2 ;; esac
+out="$work/title-$kind"; folder=game
+[[ $kind != converted ]] || { kind=game folder=game-converted; "$here/converter/folder.sh"; export FACESHIP_NAND=nand-converted; }
+mkdir -p "$out"
 for f in "$archive" "$tool" "$vk/runtime/libc.prx"; do [[ -e $f ]] || { echo "missing $f: run ./driver.sh" >&2; exit 2; }; done
 
 export RUSTUP_TOOLCHAIN=${FACESHIP_TOOLCHAIN:-1.97.0} RUSTC_BOOTSTRAP=1 RUST_LIBC_UNSTABLE_FREEBSD_VERSION=11
@@ -23,7 +28,7 @@ if [[ $kind != game ]]; then
   (cd "$here/title" && cargo build "${opts[@]}")
   rust="$CARGO_TARGET_DIR/x86_64-unknown-freebsd/release/libtitle.a"
 else
-  about="$here/faceship-title"; game="$work/Faceship/game"; export CARGO_TARGET_DIR="$work/target-ps5"
+  about="$here/faceship-title"; game="$work/Faceship/$folder"; export CARGO_TARGET_DIR="$work/target-ps5"
   RUSTFLAGS+=" --cfg ps5 --check-cfg=cfg(ps5)"
   # The C libraries among FaceShip's crates (bzip2, lzma): with the SDK's compiler and headers. Left
   # alone, cargo takes the PC's own, which makes Linux code.
@@ -93,6 +98,7 @@ app="$work/dist/$id"; rm -rf "$app"; mkdir -p "$app/sce_sys" "$app/sce_module"
 "$tool" self --sign --in "$out/eboot.elf" --out "$app/eboot.bin" --magic 0x1D3D154F
 "$tool" self --inspect --file "$app/eboot.bin"
 cp "$about/sce_sys/param.json" "$app/sce_sys/"; [[ $kind != code ]] || cp "$here/title/param-code.json" "$app/sce_sys/param.json"
+[[ $id != PPSA96405 ]] || sed -i 's/96402/96405/g; s/"titleName": "FaceShip"/"titleName": "FaceShip Converter Test"/' "$app/sce_sys/param.json"
  python3 "$here/title/icon.py" "$app/sce_sys/icon0.png"
 (cd "$vk/runtime" && sha256sum --check --strict --quiet libc.prx.sha256); cp "$vk/runtime/libc.prx" "$app/sce_module/"
 if [[ $kind == game ]]; then

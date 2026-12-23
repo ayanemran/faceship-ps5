@@ -95,6 +95,8 @@ struct Translator<'a> {
     functions: HashMap<u32, Label>,
     blocks: HashMap<u32, Label>,
     asides: Vec<Aside>,
+    /// The compare the instruction before was.
+    compare: Option<Ins>,
     stats: Stats,
 }
 
@@ -104,6 +106,8 @@ pub fn translate(analysis: &Analysis, config: &Config) -> Image {
     needs.extend(hooks.into_iter().map(|name| Need::Hook(name.clone())));
 
     let mut a = Asm::default();
+    // (About 33 bytes come of an instruction: room at once, not by growing.)
+    a.code.reserve(40 * analysis.functions.iter().map(|f| f.instruction_count() as usize).sum::<usize>());
     let mut slots = BTreeMap::new();
     for need in &needs {
         let label = a.label();
@@ -118,7 +122,7 @@ pub fn translate(analysis: &Analysis, config: &Config) -> Image {
     a.bytes(&(1u128 << 127 | 1 << 63).to_le_bytes());
 
     let functions = analysis.functions.iter().map(|f| (f.entry, a.label())).collect();
-    let mut t = Translator { a, analysis, config, slots, sign, functions, blocks: HashMap::new(), asides: Vec::new(), stats: Stats::default() };
+    let mut t = Translator { a, analysis, config, slots, sign, functions, blocks: HashMap::new(), asides: Vec::new(), compare: None, stats: Stats::default() };
     let mut originals = Vec::new();
     for (number, function) in analysis.functions.iter().enumerate() {
         t.a.bytes(&vec![0xCC; t.a.code.len().next_multiple_of(16) - t.a.code.len()]);
@@ -208,6 +212,7 @@ impl Translator<'_> {
             for addr in (block.start..block.end).step_by(4) {
                 let ins = self.analysis.code.ins(addr).expect("a block's instruction is code");
                 ended = self.instruction(&ins);
+                self.compare = matches!(ins.op, Op::Cmp | Op::Cmpl | Op::Cmpi | Op::Cmpli).then_some(ins);
                 self.stats.instructions += 1;
             }
             if !ended {
@@ -328,8 +333,23 @@ impl Translator<'_> {
             self.a.jump_if(if bo & 2 != 0 { NOT_EQUAL } else { EQUAL }, not);
         }
         if bo & 16 == 0 {
-            self.a.test_field8(CR + (bi >> 2) as usize, 8 >> (bi & 3));
-            self.a.jump_if(if bo & 8 != 0 { EQUAL } else { NOT_EQUAL }, not);
+            match self.compare.filter(|c| c.crfd() == (bi >> 2) as usize && bi & 3 != 3 && bo & 4 != 0) {
+                // Compared again: the processor need not wait for the field it has just written.
+                Some(compare) => {
+                    let signed = self.compare_registers(&compare);
+                    let is = match bi & 3 {
+                        0 => if signed { LESS } else { BELOW },
+                        1 => if signed { GREATER } else { ABOVE },
+                        _ => EQUAL,
+                    };
+                    // (The lowest bit turns a condition round.)
+                    self.a.jump_if(if bo & 8 != 0 { is ^ 1 } else { is }, not);
+                }
+                None => {
+                    self.a.test_field8(CR + (bi >> 2) as usize, 8 >> (bi & 3));
+                    self.a.jump_if(if bo & 8 != 0 { EQUAL } else { NOT_EQUAL }, not);
+                }
+            }
         }
         let leaves = match (ins.op, ins.lk()) {
             (Op::Bc, false) => {
@@ -361,6 +381,16 @@ impl Translator<'_> {
 
     // ---- parts of instructions ------------------------------------------------------------
 
+    /// The comparison itself; true if of signed numbers. (Its only write is to eax.)
+    fn compare_registers(&mut self, ins: &Ins) -> bool {
+        self.a.load(AX, r(ins.a()));
+        match ins.op {
+            Op::Cmp | Op::Cmpl => self.a.on_field(&[CMP], AX, r(ins.b())),
+            Op::Cmpi => self.a.imm(CMP, AX, ins.simm() as u32),
+            _ => self.a.imm(CMP, AX, ins.uimm()),
+        }
+        matches!(ins.op, Op::Cmp | Op::Cmpi)
+    }
     /// The CR field `field` from the comparison just made.
     fn compared(&mut self, field: usize, less: u8, greater: u8) {
         // (Moves change no flags.)
@@ -670,15 +700,8 @@ impl Translator<'_> {
                 self.result(d, rc);
                 self.a.place(back);
             }
-            Cmp | Cmpl => {
-                two!(CMP, a, b);
-                let signed = ins.op == Cmp;
-                self.compared(ins.crfd(), if signed { LESS } else { BELOW }, if signed { GREATER } else { ABOVE });
-            }
-            Cmpi | Cmpli => {
-                self.a.load(AX, r(a));
-                let signed = ins.op == Cmpi;
-                self.a.imm(CMP, AX, if signed { simm } else { uimm });
+            Cmp | Cmpl | Cmpi | Cmpli => {
+                let signed = self.compare_registers(ins);
                 self.compared(ins.crfd(), if signed { LESS } else { BELOW }, if signed { GREATER } else { ABOVE });
             }
             Or if s == b => {

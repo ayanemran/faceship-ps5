@@ -1732,10 +1732,10 @@ index 03a35ce..945ca30 100644
          return;
 diff --git a/game/app/src/ps5.rs b/game/app/src/ps5.rs
 new file mode 100644
-index 0000000..fce5b7f
+index 0000000..6056ad8
 --- /dev/null
 +++ b/game/app/src/ps5.rs
-@@ -0,0 +1,244 @@
+@@ -0,0 +1,249 @@
 +//! The game as a PlayStation 5 title: a static library whose C `main` the title's start-up code
 +//! calls. Everything the player keeps is in one folder ([`HOME`]). Built with no copy of the game
 +//! (the stand-in code), it shows a test of the picture, the sound and the controllers instead.
@@ -1748,6 +1748,11 @@ index 0000000..fce5b7f
 +
 +/// Settings, saves (`nand`), the game's files (`extracted`) and crash reports.
 +const HOME: &str = "/data/faceship";
++/// The saves' folder. (A title for trying things out has one of its own, so that it leaves the player's be.)
++const NAND: &str = match option_env!("FACESHIP_NAND") {
++    Some(name) => name,
++    None => "nand",
++};
 +/// Further options, one a line, as on a PC's command line (`-v`); for trying things out.
 +const MORE_OPTIONS: &str = "options.txt";
 +/// The window thread's stack: a title's first thread has 2 MB, a PC's 8.
@@ -1779,7 +1784,7 @@ index 0000000..fce5b7f
 +/// A title has no command line: where everything is, then the player's own options.
 +pub fn arguments() -> Vec<String> {
 +    let at = |name: &str| format!("{HOME}/{name}");
-+    ["--disc".into(), at("extracted"), "--nand".into(), at("nand")].into_iter().chain(more_options()).collect()
++    ["--disc".into(), at("extracted"), "--nand".into(), at(NAND)].into_iter().chain(more_options()).collect()
 +}
 +
 +/// Called by the title's start-up code; it closes the title when this returns.
@@ -1796,7 +1801,7 @@ index 0000000..fce5b7f
 +        // Path tracing is left for later.
 +        std::env::set_var("SB4_RAY_TRACING", "off");
 +    }
-+    for folder in ["tmp", "nand"] {
++    for folder in ["tmp", NAND] {
 +        if let Err(e) = std::fs::create_dir_all(Path::new(HOME).join(folder)) {
 +            eprintln!("{HOME}/{folder} could not be made: {e}");
 +        }

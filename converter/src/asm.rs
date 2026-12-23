@@ -37,6 +37,11 @@ pub struct Asm {
     places: Vec<Option<usize>>,
     /// Four-byte distances still to be filled in: where, and to which label.
     jumps: Vec<(usize, Label)>,
+    /// The field eax was just kept in: still the same, so it need not be loaded again. Anything
+    /// written but a load or store of another register forgets it.
+    held: Option<usize>,
+    /// The same of xmm0, and whether of both its doubles.
+    held_float: Option<(usize, bool)>,
 }
 
 impl Asm {
@@ -45,6 +50,7 @@ impl Asm {
         Label(self.places.len() - 1)
     }
     pub fn place(&mut self, label: Label) {
+        self.forget();
         assert!(self.places[label.0].replace(self.code.len()).is_none(), "a label placed twice");
     }
     pub fn place_of(&self, label: Label) -> Option<usize> {
@@ -59,7 +65,17 @@ impl Asm {
         }
     }
 
+    pub fn forget(&mut self) {
+        (self.held, self.held_float) = (None, None);
+    }
+    /// Writes what `write` does, which leaves alone what is remembered.
+    fn keeping(&mut self, write: impl FnOnce(&mut Asm)) {
+        let held = (self.held, self.held_float);
+        write(self);
+        (self.held, self.held_float) = held;
+    }
     pub fn bytes(&mut self, bytes: &[u8]) {
+        self.forget();
         self.code.extend_from_slice(bytes);
     }
     pub fn imm32(&mut self, v: u32) {
@@ -104,10 +120,25 @@ impl Asm {
     // ---- 32-bit integers ------------------------------------------------------------------
 
     pub fn load(&mut self, reg: u8, at: usize) {
-        self.on_field(&[0x8B], reg, at);
+        if self.held == Some(at) {
+            if reg != AX {
+                self.keeping(|a| a.mov(reg, AX));
+            }
+            return;
+        }
+        self.keeping(|a| a.on_field(&[0x8B], reg, at));
+        if reg == AX {
+            self.held = Some(at);
+        }
     }
     pub fn store(&mut self, at: usize, reg: u8) {
-        self.on_field(&[0x89], reg, at);
+        self.keeping(|a| a.on_field(&[0x89], reg, at));
+        self.held_float = None;
+        if reg == AX {
+            self.held = Some(at);
+        } else if self.held == Some(at) {
+            self.held = None;
+        }
     }
     pub fn load64(&mut self, reg: u8, at: usize) {
         self.on_field(&[0x48, 0x8B], reg, at);
@@ -200,17 +231,44 @@ impl Asm {
 
     /// A double field.
     pub fn loadf(&mut self, reg: u8, at: usize) {
-        self.on_field(&[0xF2, 0x0F, 0x10], reg, at);
+        match self.held_float {
+            Some((held, _)) if held == at => {
+                if reg != 0 {
+                    self.keeping(|a| a.on_reg(&[0x0F, 0x28], reg, 0)); // movaps
+                }
+            }
+            _ => {
+                self.keeping(|a| a.on_field(&[0xF2, 0x0F, 0x10], reg, at));
+                if reg == 0 {
+                    self.held_float = Some((at, false));
+                }
+            }
+        }
     }
     pub fn storef(&mut self, at: usize, reg: u8) {
         self.on_field(&[0xF2, 0x0F, 0x11], reg, at);
+        if reg == 0 {
+            self.held_float = Some((at, false));
+        }
     }
     /// Both of a register's doubles.
     pub fn load_pair(&mut self, reg: u8, at: usize) {
-        self.on_field(&[0x66, 0x0F, 0x10], reg, at);
+        if self.held_float == Some((at, true)) {
+            if reg != 0 {
+                self.keeping(|a| a.on_reg(&[0x0F, 0x28], reg, 0));
+            }
+            return;
+        }
+        self.keeping(|a| a.on_field(&[0x66, 0x0F, 0x10], reg, at));
+        if reg == 0 {
+            self.held_float = Some((at, true));
+        }
     }
     pub fn store_pair(&mut self, at: usize, reg: u8) {
         self.on_field(&[0x66, 0x0F, 0x11], reg, at);
+        if reg == 0 {
+            self.held_float = Some((at, true));
+        }
     }
     /// `x1 * x2 + x0` in x0, or `- x0` with `minus`: of both doubles with `pair`.
     pub fn fused(&mut self, minus: bool, pair: bool) {

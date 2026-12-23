@@ -1,0 +1,17 @@
+# The converter
+
+Turns the game's PowerPC code straight into x86-64 code, with no compiler, so that a PS5 can do it itself from the
+player's own `main.dol`. FaceShip's `sb4_recomp` finds the functions; `src/translate.rs` writes each instruction's code;
+`src/load.rs` puts it in memory that runs. What is rare, and every access to hardware registers, goes to FaceShip's
+interpreter, one instruction at a time.
+
+- `code/` takes the place of the generated code (`game/code/table`); `folder.sh` makes a game folder that uses it.
+- `cargo test --release --test agree`: every instruction, alone and in sequences, does what the recompiled code and the
+  interpreter do.
+- `cargo run --release --example measure -- <main.dol> <sb4.cfg>`: a whole game's conversion, timed.
+- `./title.sh converted`: the PS5 title, PPSA96405, with saves of its own in `/data/faceship/nand-converted`.
+
+On a PC (i7-14700F), 2026-12-22: 50,014 functions in 0.4 s, 53 MB of code. On the title screen the game's thread takes about
+11% longer a frame than with compiled code (3.73 ms against 3.17 to 3.50), and draws the same. On the console: not yet run.
+
+Still to do: read the disc image (`.rvz`) on the console; the European and Japanese versions (`FACESHIP_REGION` as it is built, not tried).

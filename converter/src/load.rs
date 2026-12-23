@@ -28,8 +28,7 @@ extern "C" fn redirect(c: &mut Cpu, entry: u32) -> bool {
 
 impl Loaded {
     /// `hook` gives the program's hook of a name.
-    pub fn new(image: &Image, hook: impl Fn(&str) -> Option<GuestFn>) -> Result<Loaded, String> {
-        let mut code = image.code.clone();
+    pub fn new(mut image: Image, hook: impl Fn(&str) -> Option<GuestFn>) -> Result<Loaded, String> {
         for (i, need) in image.needs.iter().enumerate() {
             let at = match need {
                 Need::Single => single as *const () as usize,
@@ -41,9 +40,9 @@ impl Loaded {
                 Need::Patched => sb4_runtime::table::patched_bits() as usize,
                 Need::Hook(name) => hook(name).ok_or_else(|| format!("the program has no hook {name}"))? as usize,
             };
-            code[8 * i..8 * i + 8].copy_from_slice(&(at as u64).to_le_bytes());
+            image.code[8 * i..8 * i + 8].copy_from_slice(&(at as u64).to_le_bytes());
         }
-        Ok(Loaded { base: runnable(&code)?, functions: image.functions.clone(), originals: image.originals.clone() })
+        Ok(Loaded { base: runnable(&image.code)?, functions: image.functions, originals: image.originals })
     }
 
     /// Every function by its guest address, as the runtime's table takes them.

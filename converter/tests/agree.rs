@@ -12,6 +12,8 @@ use std::sync::Mutex;
 
 /// The memory the functions may touch: where, and how much.
 const WINDOWS: [(u32, u32); 3] = [(0x8000_0000, 0x800), (0x8010_0000, 0x1000), (0x8020_0000, 0x1000)];
+/// Where the third is: runs of eight of them, and compares each with its branch.
+const THIRD: u32 = 0x8090_0000;
 /// Where the second program is: the first's instructions, with registers that are often the same.
 const SECOND: u32 = 0x8002_0000;
 const ROUNDS: u64 = 60;
@@ -136,7 +138,19 @@ fn dol(base: u32, text: &[u8]) -> sb4_dol::Dol {
 fn converted(base: u32, text: &[u8], entries: &[u32]) -> HashMap<u32, GuestFn> {
     let image = translate(&Analysis::run_with(&dol(base, text), entries), &Config::default());
     eprintln!("{} instructions, {} bytes; to the interpreter: {:?}", image.stats.instructions, image.code.len(), image.stats.asked);
-    Loaded::new(&image, |_| None).unwrap().functions().into_iter().collect()
+    Loaded::new(image, |_| None).unwrap().functions().into_iter().collect()
+}
+
+/// Whether the memories differ only in what a stored NaN carries: each byte that does is of a number
+/// that is a NaN in both. (Which of two NaNs an addition passes on is told by the order the compiler
+/// put them in.)
+fn only_nans(m: &[u8], n: &[u8]) -> bool {
+    let nan = |m: &[u8], at: usize, len: usize| match m.get(at..at + len) {
+        Some(b) if len == 4 => f32::from_be_bytes(b.try_into().unwrap()).is_nan(),
+        Some(b) => f64::from_be_bytes(b.try_into().unwrap()).is_nan(),
+        None => false,
+    };
+    (0..m.len()).filter(|&i| m[i] != n[i]).all(|i| [4, 8].iter().any(|&len| (i.saturating_sub(len - 1)..=i).any(|at| nan(m, at, len) && nan(n, at, len))))
 }
 
 type Run<'a> = Box<dyn Fn(&mut Cpu) + 'a>;
@@ -174,6 +188,45 @@ fn converted_code_does_what_the_recompiled_code_does() {
             }
         }
     }
+    // The third program. Each function's instructions use few registers, so that one uses what
+    // another just made; a memory instruction's address is made for it first.
+    let mut third: Vec<(Vec<u32>, &str)> = Vec::new();
+    let plain: Vec<u32> = second.iter().filter(|s| s.1 == PLAIN).map(|s| s.0).collect();
+    let memory: Vec<u32> = second.iter().filter(|s| s.1 == MEMORY && !matches!(s.0 >> 26, 4 | 31)).map(|s| s.0).collect();
+    for _ in 0..12_000 {
+        let mut words = Vec::new();
+        while words.len() < 8 {
+            if rng.next() % 3 == 0 {
+                let code = memory[rng.next() as usize % memory.len()];
+                // lis ra, 0x8010; the instruction, of ra: whose load of ra itself is as good as any
+                words.extend([15 << 26 | (code >> 16 & 31) << 21 | 0x8010, code]);
+            } else {
+                words.push(plain[rng.next() as usize % plain.len()]);
+            }
+        }
+        words.push(0x4E80_0020);
+        third.push((words, "eight"));
+    }
+    for i in 0..4000 {
+        // cmpwi, cmplwi, cmpw or cmplw of a field; a branch on it, or on another now and then.
+        let (field, a, b) = (rng.next() % 2, 3 + rng.next() % 3, 3 + rng.next() % 3);
+        let small = rng.next() % 5;
+        let compare = match i % 4 {
+            0 => 11 << 26 | field << 23 | a << 16 | small.wrapping_sub(2) & 0xFFFF,
+            1 => 10 << 26 | field << 23 | a << 16 | small,
+            2 => 31 << 26 | field << 23 | a << 16 | b << 11,
+            _ => 31 << 26 | field << 23 | a << 16 | b << 11 | 32 << 1,
+        };
+        let branch = 16 << 26 | (rng.next() % 32) << 21 | (rng.next() % 8) << 16 | 8;
+        third.push((vec![compare, branch, 0x3863_0001, 0x4E80_0020], "compare and branch"));
+    }
+    let text: Vec<u8> = third.iter().flat_map(|(words, _)| words.iter().flat_map(|w| w.to_be_bytes())).collect();
+    mem.write_bytes(THIRD, &text);
+    let mut at = THIRD;
+    let entries: Vec<u32> = third.iter().map(|(words, _)| { at += 4 * words.len() as u32; at - 4 * words.len() as u32 }).collect();
+    let sequences = converted(THIRD, &text, &entries);
+    let third_entries = entries;
+
     let text: Vec<u8> = second.iter().flat_map(|&(code, _, _)| [code.to_be_bytes(), 0x4E80_0020u32.to_be_bytes()].concat()).collect();
     assert!(SECOND + (text.len() as u32) < 0x8010_0000);
     mem.write_bytes(SECOND, &text);
@@ -194,7 +247,11 @@ fn converted_code_does_what_the_recompiled_code_does() {
         all.push((format!("{name} {code:08x}"), code, kind, Box::new(move |c| sb4_interp::run(c, entry)), Box::new(again[&entry])));
     }
 
-    let (mut wrong, mut hardware) = (Vec::new(), 0);
+    for ((words, name), &entry) in third.iter().zip(&third_entries) {
+        all.push((format!("{name} {words:08x?}"), 0, PLAIN, Box::new(move |c| sb4_interp::run(c, entry)), Box::new(sequences[&entry])));
+    }
+
+    let (mut wrong, mut hardware, mut nans) = (Vec::new(), 0, 0);
     let mut c = Cpu::new(mem);
     let noise: Vec<u8> = (0..0x10000).map(|_| rng.next() as u8).collect();
     for (i, (name, code, kind, right, ours)) in all.iter().enumerate() {
@@ -214,7 +271,9 @@ fn converted_code_does_what_the_recompiled_code_does() {
                 state(&c, mem)
             });
             hardware += (ran[0].0.len() > PLACES) as u32;
-            if ran[0] != ran[1] {
+            if ran[0] != ran[1] && ran[0].0 == ran[1].0 && name.starts_with("eight") && only_nans(&ran[0].1, &ran[1].1) {
+                nans += 1;
+            } else if ran[0] != ran[1] {
                 let [(a, m), (b, n)] = &ran;
                 let mut differ: Vec<_> = (0..a.len().max(b.len())).filter(|&i| a.get(i) != b.get(i)).take(4).map(|i| format!("#{i}: {:x?}, ours {:x?}", a.get(i), b.get(i))).collect();
                 differ.extend((0..m.len()).filter(|&i| m[i] != n[i]).take(4).map(|i| format!("memory {i:#x}: {:#x}, ours {:#x}", m[i], n[i])));
@@ -226,5 +285,6 @@ fn converted_code_does_what_the_recompiled_code_does() {
     let shown = wrong.len().min(40);
     assert!(wrong.is_empty(), "{} of {} differ:\n{}", wrong.len(), all.len(), wrong[..shown].join("\n"));
     eprintln!("{} functions agree, {ROUNDS} runs each", all.len());
+    eprintln!("{nans} runs stored another NaN");
     eprintln!("{hardware} runs reached the hardware");
 }

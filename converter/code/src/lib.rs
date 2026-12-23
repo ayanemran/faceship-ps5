@@ -52,7 +52,8 @@ fn make(path: &str) -> Result<Game, String> {
         return Err(format!("it is not the program of {GAME_ID}: no function starts at {addr:#010x}"));
     }
     let image = converter::translate(&analysis, &config);
-    let loaded = converter::Loaded::new(&image, hook)?;
+    let bytes = image.code.len();
+    let loaded = converter::Loaded::new(image, hook)?;
     let functions = loaded.functions();
     let originals = loaded.originals();
 
@@ -70,7 +71,7 @@ fn make(path: &str) -> Result<Game, String> {
         }
     }
     code.sort_unstable();
-    eprintln!("[converter] {} functions of {GAME_ID} made into {:.1} MB of code in {:.2?}", functions.len(), image.code.len() as f64 / 1e6, start.elapsed());
+    eprintln!("[converter] {} functions of {GAME_ID} made into {:.1} MB of code in {:.2?}", functions.len(), bytes as f64 / 1e6, start.elapsed());
     Ok(Game { functions, code, noreturn: config.noreturn.into_iter().collect(), idle: config.idle.into_iter().collect(), named })
 }
 
