@@ -23,9 +23,5 @@ cp "$kit"/link/* "$out/link/"; cd "$out/link"
   END { print ".text"; for (n in u) if (!(n in d)) print ".globl " n "\n" n ": ud2" }' > no-game.s
 "$bin/clang" --target=$T -c no-game.s -o no-game.o
 "$tools/rust-lld" -flavor gnu @link.rsp
-# As in title.sh: every function asked of the console must be one a title is given.
-missing=$(comm -23 <("$bin/llvm-nm" -D --undefined-only ../out/pie.elf | awk '{ sub(/@.*/, "", $NF); print $NF }' | sort -u) \
-  <(for so in *.so; do case $so in libkernel_sys.so|libScePosixForWebKit.so) continue ;; esac
-      "$bin/llvm-nm" -D --defined-only "$so" 2>/dev/null | awk '{ sub(/@.*/, "", $NF); print $NF }'; done | sort -u))
-[[ -z $missing ]] || { echo "the console gives a title none of these:" $missing >&2; exit 1; }
+"$here/windows/imports.sh" "$bin/llvm-nm" ../out/pie.elf .
 echo "The PS5 version compiles and links: $(stat -c %s ../out/pie.elf) bytes"

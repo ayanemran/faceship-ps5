@@ -15,7 +15,7 @@ on:
 permissions: {}
 concurrency: follow
 
-# FaceShip's code runs in build, linux and check, so those may only read.
+# FaceShip's code runs in build, linux, ps5 and check, so those may only read.
 jobs:
   look:
     runs-on: ubuntu-24.04
@@ -94,6 +94,34 @@ jobs:
           retention-days: 7
           path: work/FaceShip-PS5-Installer.AppImage
 
+  # The version that makes the game on the PS5 itself. FaceShip there offers it to the player by its name and checksum.
+  ps5:
+    needs: look
+    if: needs.look.outputs.new
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get FaceShip, Rust and the PS5 parts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FROM: ${{ needs.look.outputs.from }}
+        run: ./windows/follow.sh "$FROM" && ./setup.sh source && ./windows/parts.sh get
+      - name: Build the version that needs no PC
+        run: ./converter/from-parts.sh && ./share.sh
+      - name: Its updates put it in place
+        run: cd converter/update && cargo +1.97.0 test --release --locked --ignore-rust-version && cargo +1.97.0 run -q --release --locked --ignore-rust-version --example check -- ../../work/share
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ps5
+          if-no-files-found: error
+          retention-days: 7
+          path: work/share/FaceShip-PS5-*.zip
+
   check:
     needs: look
     if: needs.look.outputs.new
@@ -116,7 +144,7 @@ jobs:
         run: cd work/Faceship && cargo +1.97.0 test --ignore-rust-version -p sb4-render --lib
 
   release:
-    needs: [look, build, linux, check]
+    needs: [look, build, linux, ps5, check]
     if: ${{ !inputs.rehearse }}
     runs-on: ubuntu-24.04
     permissions:
@@ -136,10 +164,10 @@ jobs:
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -am "Version $NEW, with the newest FaceShip"
           git push origin HEAD:main
-          gh release create "v$NEW" new/windows/work/FaceShip-PS5-Installer.exe new/linux/FaceShip-PS5-Installer.AppImage --target "$(git rev-parse HEAD)" --title "FaceShip for PS5 $NEW" --notes-file new/windows/work/notes.md
+          gh release create "v$NEW" new/windows/work/FaceShip-PS5-Installer.exe new/linux/FaceShip-PS5-Installer.AppImage "new/ps5/FaceShip-PS5-$NEW.zip" --target "$(git rev-parse HEAD)" --title "FaceShip for PS5 $NEW" --notes-file new/windows/work/notes.md
 
   tell:
-    needs: [look, build, linux, check, release]
+    needs: [look, build, linux, ps5, check, release]
     if: failure() && !inputs.rehearse
     runs-on: ubuntu-24.04
     permissions:

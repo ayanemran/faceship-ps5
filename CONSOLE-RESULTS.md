@@ -257,4 +257,7 @@ wait for an answer (0x80410116, "invalid"). The updater now asks without waiting
 Run 4: **it works.** GitHub answered over a secure connection, 36.6 MB came in 7.1 s (5.1 MB/s) and its SHA-256 was right.
 Sending and receiving by `sceNetSend`/`sceNetRecv` and by plain `send`/`recv` all work, waiting or not.
 
-FaceShip itself now asks at its start when a newer version is out (`updates` in `ps5.rs`). Not yet run on the console.
+FaceShip itself now asks at its start when a newer version is out (`updates` in `ps5.rs`). Run on the console, from a copy that called
+itself 1.2.9 and a folder there in GitHub's place: it offered 1.3.0, put it in place on X, opened it, and the game ran for 50 s with
+the usual saves. 1.3.0 then asked the real GitHub, found no such file in release 1.2.0, and the game started as ever. Not yet run: a
+whole update from GitHub itself, O (play, ask in a week), and the error screens.

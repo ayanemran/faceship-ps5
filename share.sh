@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # share.sh : the version that makes the game on the PS5 itself, fit to be given to others:
-#            work/share/FaceShip-PS5-<version>.zip. It publishes nothing. After ./title.sh share.
+#            work/share/FaceShip-PS5-<version>.zip. It publishes nothing. After ./title.sh share, or converter/from-parts.sh;
+#            either way with work/windows-kit (windows/make-kit.sh or parts.sh get) for some of the licences.
 set -euo pipefail
-here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd); work="$here/work"; ship="$work/Faceship"; vk="$work/PS5_Vulkan"
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd); work="$here/work"; ship="$work/Faceship"; kit="$work/windows-kit"
 version=$(cat "$here/VERSION"); out="$work/share"; app="$out/PPSA96402"; lic="$app/licenses"
 [[ -f $app/eboot.bin ]] || { echo "first: ./title.sh share" >&2; exit 1; }
 
@@ -20,18 +21,19 @@ while left:
     if i not in used:
         used.add(i); left += [x["pkg"] for x in nodes[i]["deps"] if any(k["kind"] is None for k in x["dep_kinds"])]
 d["packages"] = [p for p in d["packages"] if p["id"] in used]; json.dump(d, sys.stdout)' | python3 "$here/windows/licenses.py" | sed "1s/.*/The Rust crates in the program, and the licences they come with./" > "$lic/Rust-crates.txt"
-rust=$(rustc +1.97.0 --print sysroot)/share/doc/rust; cp "$rust/COPYRIGHT-library.html" "$lic/Rust.html"
+cp "$kit/share/"{Rust.html,LLVM.txt} "$lic/"
 for f in "$crates"epaint_default_fonts-0.29.1/fonts/*.txt; do cp "$f" "$lic/font-$(basename "$f")"; done
-cp "$vk/NOTICE.md" "$lic/PS5_Vulkan-NOTICE.md"; cp "$work/PS5_Mesa/docs/license.rst" "$lic/Mesa.txt"; cp "$work/PS5_Mesa/licenses/MIT" "$lic/Mesa-MIT.txt"
-cp "$work/windows-kit/licenses/"{LLVM,zlib}.txt "$lic/"
+cp "$kit/licenses/"{PS5_Vulkan-NOTICE.md,Mesa.txt,Mesa-MIT.txt,zlib.txt} "$lic/"
 cp "$here/title/share-readme.txt" "$app/README.txt"; sed -i "s/@VERSION@/$version/" "$app/README.txt"
 
 # Only what is meant to be there, and nothing of the game or of whoever built it.
 odd=$(cd "$app" && find . -type f | grep -vxE '\./(eboot\.bin|README\.txt|sce_sys/(param\.json|icon0\.png)|sce_module/libc\.prx|licenses/[A-Za-z0-9_.-]+)' || true)
 [[ -z $odd ]] || { echo "not meant to be there: $odd" >&2; exit 1; }
-(cd "$vk/runtime" && sed "s,\S*libc.prx,$app/sce_module/libc.prx," libc.prx.sha256 | sha256sum -c --quiet)
+cmp "$kit/title/sce_module/libc.prx" "$app/sce_module/libc.prx"
 # (The project's address on GitHub is public, and is let by.)
-for f in "$HOME" "$(id -un)" "$(git -C "$here" config user.email)"; do
+# (GitHub's computers are nobody's: there only the paths would tell of a mistake.)
+private=("$HOME/"); [[ -n ${GITHUB_ACTIONS:-} ]] || private+=("$(id -un)" "$(git -C "$here" config user.email)")
+for f in "${private[@]}"; do
   if grep -rahiF -- "$f" "$app" | sed -E 's,github\.com/(repos/)?ayanemran/,,g' | grep -qaiF -- "$f"; then echo "private: $f" >&2; exit 1; fi
 done
 if [[ -d $ship/extracted ]]; then

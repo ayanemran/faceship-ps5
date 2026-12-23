@@ -21,7 +21,7 @@ make_pack() {
   if grep -E '^(game/code|extracted|hd)/|\.(rvz|iso|wbfs|dol)$' "$list"; then echo "files of the game in the source" >&2; exit 1; fi
   same=(--owner=0 --group=0 --numeric-owner --mtime=@0 --sort=name --format=gnu)
   tar "${same[@]}" -C "$ship" --transform 's,^,src/,' -cf "$work/$pack.tar" -T "$list"
-  tar "${same[@]}" -C "$work" --exclude=windows-kit/linux --transform "s,^$1,kit," -rf "$work/$pack.tar" "$1"
+  tar "${same[@]}" -C "$work" --exclude=windows-kit/linux --exclude=windows-kit/share --transform "s,^$1,kit," -rf "$work/$pack.tar" "$1"
   # Nothing of whoever builds this may leave with it. (GitHub's computers are nobody's, and the Windows
   # compiler, made on one, names their folders in its own library.)
   mine() { [[ -z ${GITHUB_ACTIONS:-} ]] && grep -aqF "$@"; }

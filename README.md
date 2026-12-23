@@ -1,6 +1,6 @@
 # FaceShip for PS5
 
-Play **Super Mario Galaxy 2** as a native PS5 homebrew game, built on your own PC from your own copy.
+Play **Super Mario Galaxy 2** as a native PS5 homebrew game, made from your own copy: on the PS5 itself, or on your PC.
 
 This is a port of [FaceShip](https://github.com/tangerineturtle1/Faceship), which turns the Wii game's code into a real
 program instead of emulating it. The PS5 version draws through [PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan).
@@ -17,14 +17,37 @@ Tested on one PS5 (firmware 13.20) with the USA version:
 - HD textures, made on your own PC
 - DualSense: motion aiming, rumble and touchpad
 
+## Two ways to install it
+| | On the PS5 alone | With a PC |
+|---|---|---|
+| File on the Releases page | `FaceShip-PS5-<version>.zip` | `FaceShip-PS5-Installer` for Windows or Linux |
+| You bring | your own American copy (SB4E01) as an `.rvz` | your own copy, or a PC with FaceShip set up |
+| HD textures | only if a PC has made them | made by the installer |
+| Home screen picture | a plain one | from your own copy |
+| Updates | asks when it opens on the PS5 | in the installer, then Build |
+
+Both use the same folder on the PS5, so you can change from one to the other and keep your saves.
+
+## Install on the PS5 alone
+You need the jailbroken PS5 described below, and about 2 GB free besides the `.rvz`.
+
+1. Download `FaceShip-PS5-<version>.zip` from the Releases page, unpack it, and copy its folder `PPSA96402` to `/data/homebrew` on
+   the PS5.
+2. Copy your `.rvz` to `/data/faceship` on the PS5 (make that folder if it is not there).
+3. Open FaceShip from the home screen. The first time it unpacks your copy, which takes about 5 minutes. Then the game starts. The
+   `.rvz` can be deleted after that.
+
+The zip holds no game code or files: each time it opens, FaceShip makes the game's code from your copy, in about half a second.
+To use HD textures a PC has made, copy its folder `hd/pack` to `/data/faceship/hd/pack`.
+
 ## What you need
 - A **jailbroken PS5** with kstuff-lite, ShadowMountPlus and ftpsrv running. This project does not jailbreak a console, and it
   does not change its firmware or system files.
-- A **Windows or Linux PC** (64-bit Intel or AMD) with about 5 GB free (more with HD textures) and an internet connection for the first build.
+- For the installer, a **Windows or Linux PC** (64-bit Intel or AMD) with about 5 GB free (more with HD textures) and an internet connection for the first build.
 - **Your own copy of the game**: an RVZ disc image, or a PC with FaceShip already set up. Dolphin makes an RVZ from other kinds
   of image: right-click the game, Convert File, RVZ.
 
-## Install
+## Install with a PC
 1. Download `FaceShip-PS5-Installer.exe` from the Releases page and open it. Windows may say the publisher is unknown, because
    the program is not signed: choose More info, then Run anyway.
    On **Linux**, download `FaceShip-PS5-Installer.AppImage` instead, allow it to run (Properties, Executable, or
@@ -45,8 +68,12 @@ Close the game on the PS5 before you build again. Leave the address empty to bui
 From version 1.1.0 the installer looks for a newer version when it opens. Press **Update**, then **Build** to send the new game to
 your PS5; your saves are kept. (Version 1.0.0 cannot do this: download the installer again once.)
 
+The version that needs no PC looks for a newer one each time it opens on the PS5, and asks: X updates, O plays and asks again in a
+week. It checks the download before it uses it. To never look, put `--no-updates` in `/data/faceship/options.txt`. If a new version
+does not start, copy an earlier zip's `PPSA96402` folder over it; your saves are kept.
+
 New FaceShip releases are followed automatically: once a day this project moves its PS5 changes to the newest FaceShip, builds the
-installer and checks it. Those versions are not tried on a PS5 before they come out, and say so. If one gives you trouble, open an
+installers and the PS5 version and checks them. Those versions are not tried on a PS5 before they come out, and say so. If one gives you trouble, open an
 issue; the earlier ones stay on the Releases page.
 
 Please do not share the finished game: it is made from your disc.
@@ -80,7 +107,8 @@ cd ../..
 ./title.sh game
 ```
 
-`./windows/make-exe.sh` then makes the Windows installer, and `./linux/make-app.sh` the Linux one.
+`./title.sh share` and `./share.sh` make the version that needs no PC (its converter is in [converter](converter/README.md)).
+`./windows/make-exe.sh`, after both `title.sh` lines, makes the Windows installer, and `./linux/make-app.sh` the Linux one.
 What was measured on the console is in [CONSOLE-RESULTS.md](CONSOLE-RESULTS.md).
 
 ## Licence and credits

@@ -31,6 +31,8 @@ FaceShip for PS5, now with [FaceShip $tag](https://github.com/$from/releases/tag
 
 If you have version 1.1.0 or later, open your installer and choose **Update**, then **Build**. Otherwise download \`FaceShip-PS5-Installer.exe\` (Windows) or \`FaceShip-PS5-Installer.AppImage\` (Linux) below. Your saves are kept.
 
+The version that needs no PC, \`FaceShip-PS5-$new.zip\`, offers this update by itself when you open it on the PS5.
+
 This version was made automatically. It compiles, links and passes FaceShip's drawing tests, but **nobody has tried it on a PS5 yet**. If something is wrong, please open an issue; the versions before it are on the Releases page.
 END
 printf 'new=%s\nfrom=%s\n' "$new" "$([[ ${1:-} == rehearse ]] && echo rehearse || echo "$tag")"

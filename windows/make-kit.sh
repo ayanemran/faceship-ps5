@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# make-kit.sh : what the Windows installer brings along, to work/windows-kit. After ./title.sh game.
+# make-kit.sh : what the installers bring along, to work/windows-kit. After ./title.sh share and ./title.sh game.
 # Everything here is built from open source: the graphics driver, the SDK's libraries, this kit's own
 # objects and tools. Nothing comes from the disc: the player's PC builds that part (rust.a).
 set -euo pipefail
@@ -50,6 +50,11 @@ cp "$native/ps5-pie.ld" "$sdk/target/lib/libpthread.a" "$kit/link/"
 # The C libraries among FaceShip's crates, so that a PC needs no C compiler.
 deps="$work/target-ps5/x86_64-unknown-freebsd/release/build"
 for f in libbz2.a liblzma.a; do cp "$(find "$deps" -name "$f" -printf '%T@ %p\n' | sort -n | tail -1 | cut -d ' ' -f 2)" "$kit/lib/"; done
+
+# What the version that needs no PC takes besides (converter/from-parts.sh, share.sh); the installers leave it out.
+mkdir -p "$kit/share"; ring=$(ls -t "$work"/target-ps5-share/x86_64-unknown-freebsd/release/build/ring-*/out/libring_core_*_.a | head -1)
+"$sdk/bin/llvm-objcopy" --strip-debug "$ring" "$kit/share/$(basename "$ring")"
+cp "$(rustc +1.97.0 --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$kit/share/Rust.html"; cp "$work/$MINGW/LICENSE.TXT" "$kit/share/LLVM.txt"
 
 cp "$here/faceship-title/sce_sys/param.json" "$kit/title/sce_sys/"; python3 "$here/title/icon.py" "$kit/title/sce_sys/icon0.png"
 cp "$vk/runtime/libc.prx" "$kit/title/sce_module/"
