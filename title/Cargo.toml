@@ -9,11 +9,14 @@ libc = "0.2"
 # FaceShip's version. No "loaded": the driver is linked in, not looked up.
 ash = { version = "=0.38.0", default-features = false, features = ["std", "debug"] }
 update = { path = "../converter/update", optional = true }
+openxr = { version = "0.23", default-features = false, optional = true }
 [features]
 # title.sh code: only whether a title may run code it made (made.rs).
 code = []
 # title.sh update: whether a title can reach GitHub and replace itself (renew.rs).
 update = ["dep:update"]
+# title.sh vr: the PSVR2 headset (headset.rs).
+vr = ["dep:openxr"]
 [profile.release]
 debug = 0
 [workspace]

@@ -9,6 +9,7 @@
 #                 the usual title's folder, an icon of its own, and no path or picture of whoever built it.
 # title.sh code : a small test of whether a title may run code it made itself, to work/dist/PPSA96403
 # title.sh update : a small test of whether a title can reach GitHub and replace itself, to work/dist/PPSA96406
+# title.sh vr : a small test of the PSVR2 headset, to work/dist/PPSA96407. PS5XR, from Ghost-VR, is its OpenXR.
 # All after ./driver.sh setup and release.
 # The link follows PS5_Vulkan's build-radv-title.sh; the import check is PS5_MarioGalaxy's idea.
 set -euo pipefail
@@ -16,7 +17,7 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd); work="$here/work"; vk=
 sdk="$vk/.deps/native/ps5-payload-sdk"; native="$vk/tooling/native"; tool="$vk/build/host/ps5-native-tool"
 archive="$vk/.deps/native/radv-release/lib/libvulkan_radeon.ps5.a"
 kind=${1:-test}
-case $kind in test) id=PPSA96401 ;; game) id=PPSA96402 ;; code) id=PPSA96403 ;; converted) id=PPSA96405 ;; share) id=PPSA96402 ;; update) id=PPSA96406 ;; *) echo "usage: title.sh test|game|code|converted|share|update" >&2; exit 2 ;; esac
+case $kind in test) id=PPSA96401 ;; game) id=PPSA96402 ;; code) id=PPSA96403 ;; converted) id=PPSA96405 ;; share) id=PPSA96402 ;; update) id=PPSA96406 ;; vr) id=PPSA96407 ;; *) echo "usage: title.sh test|game|code|converted|share|update|vr" >&2; exit 2 ;; esac
 out="$work/title-$kind"; folder=game
 [[ $kind != converted ]] || { kind=game folder=game-converted; "$here/converter/folder.sh"; export FACESHIP_HOME=/data/faceship-test; }
 share=; [[ $kind != share ]] || { share=1 kind=game folder=game-converted; "$here/converter/folder.sh"; unset FACESHIP_HOME; export FACESHIP_PS5_VERSION=${FACESHIP_PS5_VERSION:-$(cat "$here/VERSION")}; }
@@ -55,6 +56,19 @@ cc -O2 -c "$here/shim.c" -o "$out/shim.o"
 cc -O2 -c "$here/title/libc.c" -o "$out/libc.o"
 objects=("$out/app_crt.o" "$out/shim.o" "$out/libc.o")
 [[ $kind != code ]] || { cc -O2 -c "$here/title/code.c" -o "$out/code.o"; objects+=("$out/code.o"); }
+if [[ $kind == vr ]]; then
+  xr="$work/ghost-vr"; mkdir -p "$out/xr"
+  if [[ ! -d $xr/.git ]]; then
+    git clone -q --filter=blob:none --no-checkout https://github.com/theghostonline1/Ghost-VR "$xr"
+    git -C "$xr" sparse-checkout set core pc/ps5xr
+  fi
+  git -C "$xr" checkout -q ac43ba25a98b247ce6227ee48f4a09af54a3dbd6
+  for f in "$xr"/pc/ps5xr/runtime/src/*.c "$xr"/core/*.c; do
+    o="$out/xr/$(basename "$f" .c).o"; objects+=("$o")
+    cc -std=gnu11 -O2 -fPIC -ffunction-sections -fdata-sections -w -I"$xr/pc/ps5xr/runtime/src" -I"$xr/core" \
+      -I"$xr/pc/ps5xr/third_party/openxr/include" -I"$work/PS5_Mesa/include" -c "$f" -o "$o"
+  done
+fi
 if [[ $kind == game ]]; then
   for f in stacks exit output; do cc -O2 -c "$here/title/$f.c" -o "$out/$f.o"; objects+=("$out/$f.o"); done
   # FaceShip names some of the game's functions. The stand-in has none: each is a trap here.
@@ -107,6 +121,11 @@ if [[ $kind == update ]]; then
   sed 's/96403/96406/g; s/"titleName": "FaceShip Code Test"/"titleName": "FaceShip Update Test"/' "$here/title/param-code.json" > "$app/sce_sys/param.json"
   python3 -c 'import sys; b = open(sys.argv[1], "rb").read(); assert b.count(b"faceship-update-mark--A") == 1; open(sys.argv[2], "wb").write(b.replace(b"faceship-update-mark--A", b"faceship-update-mark--B"))' "$out/eboot.elf" "$out/new.elf"
   "$tool" self --sign --in "$out/new.elf" --out "$app/eboot.new" --magic 0x1D3D154F
+fi
+if [[ $kind == vr ]]; then
+  cp "$here/title/param-vr.json" "$app/sce_sys/param.json"
+  # No debug server: PS5XR's listens to the whole network.
+  printf 'debug_port = 0\nrefresh = 90\n' > "$app/ps5xr.ini"
 fi
 [[ $id != PPSA96405 ]] || sed -i 's/96402/96405/g; s/"titleName": "FaceShip"/"titleName": "FaceShip Converter Test"/' "$app/sce_sys/param.json"
  python3 "$here/title/icon.py" "$app/sce_sys/icon0.png"

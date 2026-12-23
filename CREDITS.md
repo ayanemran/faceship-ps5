@@ -10,6 +10,7 @@ This port only connects other people's work to the PS5. Thank you to:
 | [Mesa](https://mesa3d.org) (RADV), through [PS5_Mesa](https://github.com/mihawk-99/PS5_Mesa) | The graphics driver | MIT, and others named in its files |
 | [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk), through [PS5_PayloadSDK](https://github.com/mihawk-99/PS5_PayloadSDK) | The PS5 toolchain and libraries | GPL-3.0-or-later |
 | [PS5_MarioGalaxy](https://github.com/griches/PS5_MarioGalaxy) | Showed how a game like this is packaged as a title | GPL-3.0 |
+| PS5XR, from [Ghost-VR](https://github.com/theghostonline1/Ghost-VR), theghostonline | OpenXR on the PSVR2, for the headset test (`title.sh vr`); not in any release yet | GPL-3.0 |
 | [LLVM](https://llvm.org) and [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) | Compiler, linker and C++ libraries | Apache-2.0 with LLVM exception |
 | [AMD FidelityFX](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) | FSR 3.1, as FaceShip's own shader passes | MIT |
 | [ISPC Texture Compressor](https://github.com/GameTechDev/ISPCTextureCompressor), Intel | Compresses the HD textures | MIT |

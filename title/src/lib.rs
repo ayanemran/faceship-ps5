@@ -9,6 +9,8 @@ mod memory;
 mod made;
 #[cfg(feature = "update")]
 mod renew;
+#[cfg(feature = "vr")]
+mod headset;
 mod screen;
 
 extern "C" {
@@ -35,6 +37,8 @@ pub extern "C" fn main(_argc: c_int, _argv: *const *const c_char) -> c_int {
     return made::run(&mut say);
     #[cfg(feature = "update")]
     return renew::run();
+    #[cfg(feature = "vr")]
+    { unsafe { sceSystemServiceHideSplashScreen(); } return headset::run(&mut say); }
     #[allow(unreachable_code)]
     { others(&mut say) }
 }
