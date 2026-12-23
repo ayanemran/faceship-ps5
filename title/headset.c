@@ -1,9 +1,11 @@
-/* The headset, in the title made for it (title.sh vrgame, built with HEADSET): PS5XR, an OpenXR
+/* The headset, in the titles made for it (title.sh vrgame, built with HEADSET=1, which is played in
+   nothing else; title.sh both, HEADSET=2, where VR mode in the settings says): PS5XR, an OpenXR
    runtime from Ghost-VR, is linked in. Every other title says it has none. FaceShip asks here
    (crates/xr/src/loader.rs); title/exit.c ends the headset before the title ends, as the console's
    head tracker faults if it is still running then. */
 typedef void (*function)(void);
 #ifndef HEADSET
+int title_headset_kind(void) { return 0; }
 function title_headset(void) { return 0; }
 void title_headset_end(void) {}
 #else
@@ -17,6 +19,8 @@ void title_headset_end(void) {}
 #define LOG "/data/faceship/headset.log"
 size_t ps5xr_log_tail(char *to, size_t size);
 XrResult XRAPI_CALL xrGetInstanceProcAddr(XrInstance instance, const char *name, PFN_xrVoidFunction *found);
+
+int title_headset_kind(void) { return HEADSET; }
 
 static atomic_int asked, ending, ended;
 

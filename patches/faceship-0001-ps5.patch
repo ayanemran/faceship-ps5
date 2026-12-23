@@ -534,7 +534,7 @@ index 69bf4f1..eb462d9 100644
      /// it. Light cast on the ground that wraps around is the later frame's.
      #[test]
 diff --git a/crates/render/src/lib.rs b/crates/render/src/lib.rs
-index 0337e1c..b7968eb 100644
+index 0337e1c..de4ef2f 100644
 --- a/crates/render/src/lib.rs
 +++ b/crates/render/src/lib.rs
 @@ -51,7 +51,20 @@ pub use watch::drawing_now;
@@ -546,7 +546,7 @@ index 0337e1c..b7968eb 100644
 +#[cfg(ps5)]
 +pub use gpu::learn_screen;
 +#[cfg(ps5)]
-+pub use sb4_xr::headset;
++pub use sb4_xr::ps5 as headset;
 +
 +/// Whether the screen has room for pictures between the game's own. On a PS5 at 59.94 Hz it shows
 +/// as many as the game makes: one drawn between two took a game frame's place, and the game waited.
@@ -634,15 +634,28 @@ index a9111f1..cf1b8fe 100644
              *average = Some(average.map_or(ms as f32, |was| 0.9 * was + 0.1 * ms as f32));
              if !self.frames[f].between {
 diff --git a/crates/render/src/settings_menu.rs b/crates/render/src/settings_menu.rs
-index 5627c60..9ac8829 100644
+index 5627c60..3783a7b 100644
 --- a/crates/render/src/settings_menu.rs
 +++ b/crates/render/src/settings_menu.rs
-@@ -1038,6 +1038,8 @@ fn draw_screen(ctx: &egui::Context, scene: &Scene, settings: &mut Settings, scre
+@@ -624,7 +624,7 @@ impl SettingsMenu {
+         self.settings = current.clone();
+         let tabs = self.tabs();
+         let screen = &mut self.screen;
+-        if self.running.vr_page {
++        if self.running.vr_page && (self.running.in_headset || !cfg!(ps5)) {
+             // In a headset: on the VR page's view (VR mode itself only changes at the next
+             // start).
+             screen.tab = Tab::Vr;
+@@ -1038,6 +1038,12 @@ fn draw_screen(ctx: &egui::Context, scene: &Scene, settings: &mut Settings, scre
      let calibrating = settings::calibrating(ctx);
      let screen_nav = if screen.popup.is_some() || asked.is_some() || calibrating { NavInput::default() } else { nav };
      let mode_note = match (settings.vr.enabled, *in_headset) {
-+        // (A PS5 has a title of its own for the headset.)
-+        _ if cfg!(ps5) => None,
++        #[cfg(ps5)]
++        _ if sb4_xr::ps5::only() => None,
++        #[cfg(ps5)]
++        (true, false) => Some("Choose Restart Game to play in the headset. Turn it on first."),
++        #[cfg(ps5)]
++        (false, true) => Some("Choose Restart Game to play on the TV."),
          (true, false) => Some("VR mode comes on the next time the game starts."),
          (false, true) => Some("VR mode goes off the next time the game starts."),
          _ => None,
@@ -682,10 +695,20 @@ index faaafa8..93b7f3e 100644
  /// part of the view it fills, a little more for sharpness, at 16:9.
  pub(crate) fn picture_size(settings: &VrSettings, eye: (u32, u32)) -> (u32, u32) {
 diff --git a/crates/render/src/window/mod.rs b/crates/render/src/window/mod.rs
-index cda4b6f..30d04c1 100644
+index cda4b6f..9660fed 100644
 --- a/crates/render/src/window/mod.rs
 +++ b/crates/render/src/window/mod.rs
-@@ -935,7 +935,7 @@ impl Menu {
+@@ -538,6 +538,9 @@ impl Menu {
+         started_with.display.hdr |= options.hdr_calibration && hdr_active;
+         let running = Running {
+             settings: started_with,
++            #[cfg(ps5)]
++            vr_page: in_vr || as_headset || sb4_xr::ps5::choice(),
++            #[cfg(not(ps5))]
+             vr_page: in_vr || as_headset,
+             in_headset: in_vr,
+             hd_pack: options.hd_pack_built,
+@@ -935,7 +938,7 @@ impl Menu {
          }
          // Dumped frames are the game's own, whatever the settings say; and with frame
          // generation, the swapchain makes the pictures between.
@@ -694,7 +717,7 @@ index cda4b6f..30d04c1 100644
              pace.interpolate = now.frame_interpolation && !renderer.generates_frames();
              pace.left_to_generation = now.frame_interpolation && renderer.generates_frames();
          }
-@@ -1114,6 +1114,11 @@ struct Pace {
+@@ -1114,6 +1117,11 @@ struct Pace {
      /// With `probes`: the share of the latest game frames that were drawn again as the game made
      /// them before the next (see `exact::needed`), a running average.
      redrawn: f64,
@@ -706,7 +729,7 @@ index cda4b6f..30d04c1 100644
      /// Behind, when the console would have shown the last game frame drawn as it came.
      behind_due: Option<Instant>,
  }
-@@ -1190,6 +1195,7 @@ impl Pace {
+@@ -1190,6 +1198,7 @@ impl Pace {
              again_after: KEEPS_UP_AGAIN_AFTER,
              probes: false,
              redrawn: 1.0,
@@ -714,7 +737,7 @@ index cda4b6f..30d04c1 100644
              behind_due: None,
              back_pictures: 4.0,
              periods: Default::default(),
-@@ -1267,14 +1273,19 @@ impl Pace {
+@@ -1267,14 +1276,19 @@ impl Pace {
          // Valley at 1080p, 4.5 ms a picture, kept the game at 60 frames a second and showed 136
          // pictures a second with frames between, and was given up at three.)
          let pictures = if self.probes { 2.0 + self.redrawn } else { 3.0 };
@@ -736,7 +759,7 @@ index cda4b6f..30d04c1 100644
          self.turning = if turn { self.turning + 1 } else { 0 };
          // (Three pictures that take the whole time between game frames hold the game up at once;
          // that they take most of it, as in Cosmic Cove's pool, 12.9 ms of 16.7, only if it stays so:
-@@ -1393,6 +1404,8 @@ const GAME_PERIOD: f64 = 1.0 / 60.0;
+@@ -1393,6 +1407,8 @@ const GAME_PERIOD: f64 = 1.0 / 60.0;
  /// share of the time between game frames for this many game frames in a row, and taken up again
  /// where four take less for this many ([`TRACED_BACK`], [`TRACED_SOME_BACK`] while path tracing).
  const KEEPS_UP: f64 = 0.85;
@@ -745,7 +768,7 @@ index cda4b6f..30d04c1 100644
  const FALLS_BEHIND_AFTER: u32 = 10;
  /// Where three pictures take this share of the time between game frames, or more, it is given
  /// up after [`FALLS_BEHIND_AFTER`] game frames; between that and [`KEEPS_UP`], after this many.
-@@ -1436,10 +1449,11 @@ const PROBE_MOST: f64 = 2.5;
+@@ -1436,10 +1452,11 @@ const PROBE_MOST: f64 = 2.5;
  /// without rebuilding (the app passes it as `--android-env SB4_PACE_PROBES=1`).
  const PACE_PROBES_ENV: &str = "SB4_PACE_PROBES";
  
@@ -759,7 +782,7 @@ index cda4b6f..30d04c1 100644
  }
  
  /// What [`PACE_PROBES_ENV`] says: on, off, or nothing it knows.
-@@ -1724,6 +1738,7 @@ impl App {
+@@ -1724,6 +1741,7 @@ impl App {
              self.pace.redrawn = 0.95 * self.pace.redrawn + 0.05 * f64::from(u8::from(redraw));
              if shows(&frame) && !self.pace.split && !self.pace.fast && !self.in_vr {
                  let cost = self.renderer.picture_cost();
@@ -767,7 +790,18 @@ index cda4b6f..30d04c1 100644
                  match self.pace.keep_up(cost) {
                      Some(true) if self.pace.traced_shown.is_some() && most < 2 => {
                          eprintln!("[pace] path traced, and the screen shows one picture of a game frame: its frames are shown as they come")
-@@ -2825,6 +2840,11 @@ fn finish_create(
+@@ -2785,7 +2803,9 @@ fn finish_create(
+     // VR: the headset's runtime makes the Vulkan device. Without a headset, or where its
+     // GPU cannot drive the window, the game is played on the monitor as the settings say.
+     let mut xr = match &options.vr {
+-        #[cfg(not(target_os = "macos"))]
++        #[cfg(ps5)]
++        Some(_) => sb4_xr::ps5::found().map_err(|e| eprintln!("VR: {e}")).ok(),
++        #[cfg(not(any(target_os = "macos", ps5)))]
+         Some(vr) => sb4_xr::Xr::new(vr.server).map_err(|e| eprintln!("VR: {e}; playing on the monitor")).ok(),
+         #[cfg(target_os = "macos")]
+         Some(_) => {
+@@ -2825,6 +2845,11 @@ fn finish_create(
          }
          None => new_renderer(None)?,
      };
@@ -779,7 +813,7 @@ index cda4b6f..30d04c1 100644
      let vr = match (xr, &options.vr) {
          (Some(xr), Some(vr_settings)) => {
              Vr::start(xr, vr_settings.clone(), &mut renderer, options.game_files.clone(), options.hd_keys.clone(), options.settings_file.clone())
-@@ -2834,6 +2854,13 @@ fn finish_create(
+@@ -2834,6 +2859,13 @@ fn finish_create(
          _ => None,
      };
      let in_vr = vr.is_some();
@@ -793,7 +827,7 @@ index cda4b6f..30d04c1 100644
      IN_HEADSET.store(in_vr, Ordering::Relaxed);
      if in_vr {
          // The game keeps its own 16:9 in the headset (native ultrawide is off), and the
-@@ -3329,6 +3356,22 @@ mod tests {
+@@ -3329,6 +3361,22 @@ mod tests {
          }
      }
  
@@ -817,7 +851,7 @@ index cda4b6f..30d04c1 100644
      /// card that lowered its clock), are kept through the first game frames of the try, and are
      /// left again, with a longer wait, where they still do not fit.
 diff --git a/crates/render/src/window/sdl.rs b/crates/render/src/window/sdl.rs
-index 3af7861..6978ff4 100644
+index 3af7861..e281183 100644
 --- a/crates/render/src/window/sdl.rs
 +++ b/crates/render/src/window/sdl.rs
 @@ -439,6 +439,10 @@ fn set_icon(window: SdlWindow) {
@@ -826,7 +860,7 @@ index 3af7861..6978ff4 100644
  fn surface_of(window: SdlWindow) -> Result<NativeWindow, String> {
 +    #[cfg(ps5)]
 +    if !window.is_null() {
-+        return Ok(if sb4_xr::headset() { NativeWindow::Headset } else { NativeWindow::Screen });
++        return Ok(if sb4_xr::ps5::headset() { NativeWindow::Headset } else { NativeWindow::Screen });
 +    }
      let api = api();
      let props = unsafe { (api.get_window_properties)(window) };
@@ -1849,24 +1883,61 @@ index 40d3581..22ef3d9 100644
          });
          let hands = [LEFT, RIGHT].map(|hand| {
 diff --git a/crates/xr/src/lib.rs b/crates/xr/src/lib.rs
-index 7e03dd1..016aaa5 100644
+index 7e03dd1..9f0950e 100644
 --- a/crates/xr/src/lib.rs
 +++ b/crates/xr/src/lib.rs
-@@ -64,6 +64,12 @@ pub struct Vulkan {
+@@ -64,6 +64,49 @@ pub struct Vulkan {
      pub queue_family: u32,
  }
  
-+/// Whether this is the PS5 title that is played in the headset.
++/// On a PS5, the choice between the TV and the headset, made once, before the window: the driver takes
++/// the screen as soon as it is asked about it.
 +#[cfg(ps5)]
-+pub fn headset() -> bool {
-+    loader::linked_in().is_some()
++pub mod ps5 {
++    use super::{Result, Xr, loader};
++    use std::cell::RefCell;
++    use std::sync::atomic::{AtomicBool, Ordering};
++
++    static IN_USE: AtomicBool = AtomicBool::new(false);
++    thread_local! {
++        /// The headset found, until the window's thread, which looked for it, makes the renderer.
++        static FOUND: RefCell<Option<Xr>> = const { RefCell::new(None) };
++    }
++
++    /// This title is played in the headset and nowhere else.
++    pub fn only() -> bool {
++        loader::kind() == 1
++    }
++
++    /// VR mode in the settings chooses between the TV and the headset.
++    pub fn choice() -> bool {
++        loader::kind() == 2
++    }
++
++    /// Finds the headset: this run is played in it.
++    pub fn find() -> Result<()> {
++        let xr = Xr::new(sb4_settings::VrServer::default())?;
++        FOUND.with(|f| f.replace(Some(xr)));
++        IN_USE.store(true, Ordering::Relaxed);
++        Ok(())
++    }
++
++    /// The headset [`find`] found, once.
++    pub fn found() -> Result<Xr> {
++        FOUND.with(|f| f.take()).ok_or_else(|| "the headset was not looked for".into())
++    }
++
++    /// Whether this run is played in the headset.
++    pub fn headset() -> bool {
++        IN_USE.load(Ordering::Relaxed)
++    }
 +}
 +
  impl Xr {
      /// Finds the runtime and the headset, or says why there is none: each runtime of
      /// [`loader::candidates`] in turn, the server chosen in the settings first, until one has a
 diff --git a/crates/xr/src/loader.rs b/crates/xr/src/loader.rs
-index ce5e83e..aa38dfe 100644
+index ce5e83e..25fb7b1 100644
 --- a/crates/xr/src/loader.rs
 +++ b/crates/xr/src/loader.rs
 @@ -34,8 +34,11 @@ pub(crate) struct Runtime {
@@ -1887,7 +1958,7 @@ index ce5e83e..aa38dfe 100644
          return Err("VR is not available on macOS".into());
      }
 +    #[cfg(ps5)]
-+    return match crate::headset() {
++    return match kind() != 0 {
 +        true => Ok(vec![Candidate { manifest: PathBuf::new(), who: "linked in".into() }]),
 +        false => Err("this title is not the one for the headset".into()),
 +    };
@@ -1906,10 +1977,20 @@ index ce5e83e..aa38dfe 100644
      let manifest = &candidate.manifest;
      let text = std::fs::read_to_string(manifest).map_err(|e| format!("read the VR runtime's manifest {}: {e}", manifest.display()))?;
      let library = json_string(&text, "library_path").ok_or_else(|| format!("the VR runtime's manifest {} names no library", manifest.display()))?;
-@@ -423,9 +436,26 @@ fn open(library: &Path, name: String) -> Result<Runtime, String> {
+@@ -423,9 +436,36 @@ fn open(library: &Path, name: String) -> Result<Runtime, String> {
      }
  }
  
++/// Which title this is (`title/headset.c`): 0 for the TV alone, 1 for the headset alone, 2 for either,
++/// as VR mode in the settings says.
++#[cfg(ps5)]
++pub(crate) fn kind() -> i32 {
++    unsafe extern "C" {
++        safe fn title_headset_kind() -> i32;
++    }
++    title_headset_kind()
++}
++
 +/// The runtime's `xrGetInstanceProcAddr`, in the title made for the headset (`title/headset.c` in
 +/// the kit answers; in the usual title there is none).
 +#[cfg(ps5)]
@@ -1948,7 +2029,7 @@ index 05d82d2..a050995 100644
  default-members = ["app"]
  
 diff --git a/game/app/src/main.rs b/game/app/src/main.rs
-index d2b2e19..7c957f7 100644
+index d2b2e19..9f8a0cb 100644
 --- a/game/app/src/main.rs
 +++ b/game/app/src/main.rs
 @@ -7,6 +7,8 @@ extern crate sb4_runtime;
@@ -1996,7 +2077,7 @@ index d2b2e19..7c957f7 100644
                  texture_filter: settings.graphics.texture_filter,
 +                // (Two eyes with a TV's 8x are too much for a PS5.)
 +                #[cfg(ps5)]
-+                msaa: if sb4_render::headset() { settings.graphics.msaa.min(4) } else { settings.graphics.msaa },
++                msaa: if sb4_render::headset::headset() { settings.graphics.msaa.min(4) } else { settings.graphics.msaa },
 +                #[cfg(not(ps5))]
                  msaa: settings.graphics.msaa,
 -                interpolate: settings.graphics.frame_interpolation,
@@ -2010,7 +2091,7 @@ index d2b2e19..7c957f7 100644
              // VR when the settings want it and a headset is there (else the monitor, as set).
 +            // (On a PS5 the headset has a title of its own, and the settings are both titles'.)
 +            #[cfg(ps5)]
-+            vr: sb4_render::headset().then(|| settings.vr.clone()),
++            vr: sb4_render::headset::headset().then(|| settings.vr.clone()),
 +            #[cfg(not(ps5))]
              vr: settings.vr.enabled.then(|| settings.vr.clone()),
              settings_file: Some(options.settings.clone().unwrap_or_else(sb4_settings::Settings::default_path)),
@@ -2032,10 +2113,10 @@ index 03a35ce..945ca30 100644
          return;
 diff --git a/game/app/src/ps5.rs b/game/app/src/ps5.rs
 new file mode 100644
-index 0000000..0e63ef4
+index 0000000..51a5e8e
 --- /dev/null
 +++ b/game/app/src/ps5.rs
-@@ -0,0 +1,533 @@
+@@ -0,0 +1,542 @@
 +//! The game as a PlayStation 5 title: a static library whose C `main` the title's start-up code
 +//! calls. Everything the player keeps is in one folder ([`HOME`]). Built with no copy of the game
 +//! (the stand-in code), it shows a test of the picture, the sound and the controllers instead.
@@ -2139,9 +2220,18 @@ index 0000000..0e63ef4
 +        #[cfg(feature = "updates")]
 +        updates::tidy();
 +        // (Asking the driver about the screen takes it, and the headset needs it.)
-+        if sb4_render::headset() {
-+            sb4_sdl::ps5::play_in_headset();
-+        } else {
++        use sb4_render::headset;
++        if headset::only() || headset::choice() && sb4_settings::Settings::load_or_default().vr.enabled {
++            match headset::find() {
++                Ok(()) => sb4_sdl::ps5::play_in_headset(),
++                Err(e) if headset::only() => {
++                    eprintln!("error: {e}");
++                    return ExitCode::FAILURE;
++                }
++                Err(e) => eprintln!("VR: {e}; playing on the TV"),
++            }
++        }
++        if !headset::headset() {
 +            sb4_render::learn_screen();
 +        }
 +        super::main()

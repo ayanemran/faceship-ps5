@@ -277,3 +277,6 @@ By the log, 2 min 50 s: mostly 58 to 60 a second in all three views; the card 9 
 (PS5XR 1.3 to 2.8 more). Two stretches at 46 to 48: the first 10 to 15 s, and about 20 s in the first-person view.
 The left Sense's Create opens the settings menu (both sticks held do too). It uses the usual title's
 folder. PS5XR's log is `/data/faceship/headset.log`.
+
+`./title.sh both` (PPSA96409), one title for the TV and the headset, not run yet: `attribute3` is the VR title's without 0x800
+("for the headset only"), and VR mode in the settings, followed by Restart Game, chooses.
