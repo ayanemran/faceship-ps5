@@ -1,0 +1,18 @@
+# Takes the place of the generated code (`game/code/table`): the game's own is made as it starts.
+[package]
+name = "sb4-code"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+doctest = false
+test = false
+
+[dependencies]
+sb4-runtime = { path = "../../../crates/runtime" }
+sb4-recomp = { path = "../../../crates/recomp" }
+sb4-dol = { path = "../../../crates/dol" }
+converter = { path = "KIT/converter" }
+
+[build-dependencies]
+sb4-recomp = { path = "../../../crates/recomp" }

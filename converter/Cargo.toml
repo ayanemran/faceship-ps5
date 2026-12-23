@@ -1,0 +1,25 @@
+[package]
+name = "converter"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Turns the game's code straight into x86-64 code, with no compiler: for the console itself"
+
+[dependencies]
+sb4-runtime = { path = "../work/Faceship/crates/runtime" }
+sb4-interp = { path = "../work/Faceship/crates/interp" }
+sb4-recomp = { path = "../work/Faceship/crates/recomp" }
+sb4-ppc = { path = "../work/Faceship/crates/ppc" }
+libc = "0.2"
+
+[dev-dependencies]
+sb4-interp-check = { path = "../work/Faceship/crates/interp-check" }
+sb4-dol = { path = "../work/Faceship/crates/dol" }
+
+[profile.release]
+debug = 1
+
+[workspace]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(ps5)"] }

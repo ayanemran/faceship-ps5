@@ -177,6 +177,23 @@ index c91bc3b..aaa04fd 100644
          #[cfg(not(test))]
          if let Some(Pads { others: Others::Sdl(sdl), .. }) = self.pads.as_ref() {
              let name = self.tracker.pad_name().filter(|_| self.tracker.on_gamepad() && !self.real_leads());
+diff --git a/crates/interp/src/lib.rs b/crates/interp/src/lib.rs
+index 8a87436..7fce652 100644
+--- a/crates/interp/src/lib.rs
++++ b/crates/interp/src/lib.rs
+@@ -192,6 +192,12 @@ fn conditional(c: &mut Cpu, program: &Program, ins: &Ins) -> Next {
+     }
+ }
+ 
++/// Runs the one instruction `code`, as if at `addr`. Not for a branch: where it would go is lost.
++pub fn single(c: &mut Cpu, code: u32, addr: u32) {
++    static NONE: Program = Program { functions: &[], code: &[], noreturn: &[], idle: &[], text: Vec::new() };
++    step(c, &NONE, &Ins::new(code, addr));
++}
++
+ /// Runs one instruction.
+ fn step(c: &mut Cpu, program: &Program, ins: &Ins) -> Next {
+     use Op::*;
 diff --git a/crates/look/src/hdr.rs b/crates/look/src/hdr.rs
 index a6f6f3b..32c6139 100644
 --- a/crates/look/src/hdr.rs
@@ -732,6 +749,22 @@ index 4a12f10..a9501d1 100644
 +const NORESERVE: libc::c_int = libc::MAP_NORESERVE;
 +#[cfg(all(target_os = "freebsd", not(ps5)))]
 +const NORESERVE: libc::c_int = 0;
+diff --git a/crates/runtime/src/table.rs b/crates/runtime/src/table.rs
+index 8dfc14d..ce02059 100644
+--- a/crates/runtime/src/table.rs
++++ b/crates/runtime/src/table.rs
+@@ -41,6 +41,11 @@ pub fn patched(index: usize) -> bool {
+     PATCHED[index / 64].load(Ordering::Relaxed) & (1 << (index % 64)) != 0
+ }
+ 
++/// Where the bits [`patched`] reads are, for code that is not Rust's.
++pub fn patched_bits() -> *const AtomicU64 {
++    PATCHED.as_ptr()
++}
++
+ /// Runs the function at `index` from memory from its next call on (see [`patched`]).
+ pub fn mark_patched(index: usize) {
+     PATCHED[index / 64].fetch_or(1 << (index % 64), Ordering::Relaxed);
 diff --git a/crates/sdl/src/lib.rs b/crates/sdl/src/lib.rs
 index 89f44df..37dde68 100644
 --- a/crates/sdl/src/lib.rs
