@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # title.sh test : the small test title, to work/dist/PPSA96401
-# title.sh game : FaceShip itself, to work/dist/PPSA96402. Without the game's recompiled code in
+# title.sh game : FaceShip itself, for the TV and the PSVR2 as VR mode in its settings says, to work/dist/PPSA96402. Without the game's recompiled code in
 #                 work/Faceship/game/code it is a test of FaceShip's picture, sound and controllers.
 # title.sh converted : FaceShip with the converter (converter/) in place of the recompiled code, to
 #                 work/dist/PPSA96405: it unpacks the player's disc image and makes the game's code itself.
@@ -10,9 +10,8 @@
 # title.sh code : a small test of whether a title may run code it made itself, to work/dist/PPSA96403
 # title.sh update : a small test of whether a title can reach GitHub and replace itself, to work/dist/PPSA96406
 # title.sh vr : a small test of the PSVR2 headset, to work/dist/PPSA96407. PS5XR, from Ghost-VR, is its OpenXR.
-# title.sh vrgame : FaceShip in the PSVR2, to work/dist/PPSA96408, with the usual title's folder. The same Rust
+# title.sh vrgame : FaceShip in the PSVR2 and nothing else, to work/dist/PPSA96408, with the usual title's folder. The same Rust
 #                 code as "game": title/headset.c tells it that there is a headset, and PS5XR is linked in.
-# title.sh both : one FaceShip for the TV and the PSVR2, as VR mode in its settings says, to work/dist/PPSA96409.
 # All after ./driver.sh setup and release.
 # The link follows PS5_Vulkan's build-radv-title.sh; the import check is PS5_MarioGalaxy's idea.
 set -euo pipefail
@@ -20,9 +19,9 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd); work="$here/work"; vk=
 sdk="$vk/.deps/native/ps5-payload-sdk"; native="$vk/tooling/native"; tool="$vk/build/host/ps5-native-tool"
 archive="$vk/.deps/native/radv-release/lib/libvulkan_radeon.ps5.a"
 kind=${1:-test}
-case $kind in test) id=PPSA96401 ;; game) id=PPSA96402 ;; code) id=PPSA96403 ;; converted) id=PPSA96405 ;; share) id=PPSA96402 ;; update) id=PPSA96406 ;; vr) id=PPSA96407 ;; vrgame) id=PPSA96408 ;; both) id=PPSA96409 ;; *) echo "usage: title.sh test|game|code|converted|share|update|vr|vrgame|both" >&2; exit 2 ;; esac
+case $kind in test) id=PPSA96401 ;; game) id=PPSA96402 ;; code) id=PPSA96403 ;; converted) id=PPSA96405 ;; share) id=PPSA96402 ;; update) id=PPSA96406 ;; vr) id=PPSA96407 ;; vrgame) id=PPSA96408 ;; *) echo "usage: title.sh test|game|code|converted|share|update|vr|vrgame" >&2; exit 2 ;; esac
 out="$work/title-$kind"; folder=game
-headset=; case $kind in vr) headset=1 ;; vrgame) headset=1 kind=game ;; both) headset=2 kind=game ;; esac
+headset=; case $kind in vr) headset=1 ;; vrgame) headset=1 kind=game ;; game|converted|share) headset=2 ;; esac
 [[ $kind != converted ]] || { kind=game folder=game-converted; "$here/converter/folder.sh"; export FACESHIP_HOME=/data/faceship-test; }
 share=; [[ $kind != share ]] || { share=1 kind=game folder=game-converted; "$here/converter/folder.sh"; unset FACESHIP_HOME; export FACESHIP_PS5_VERSION=${FACESHIP_PS5_VERSION:-$(cat "$here/VERSION")}; }
 mkdir -p "$out"
@@ -64,9 +63,12 @@ if [[ -n $headset ]]; then
   xr="$work/ghost-vr"; mkdir -p "$out/xr"
   if [[ ! -d $xr/.git ]]; then
     git clone -q --filter=blob:none --no-checkout https://github.com/theghostonline1/Ghost-VR "$xr"
-    git -C "$xr" sparse-checkout set core pc/ps5xr
+    git -C "$xr" sparse-checkout set core pc/ps5xr LICENSES
   fi
-  git -C "$xr" checkout -q ac43ba25a98b247ce6227ee48f4a09af54a3dbd6
+  # (Only when it is another one: two builds at once would be in each other's way.)
+  GHOST_VR_COMMIT=ac43ba25a98b247ce6227ee48f4a09af54a3dbd6
+  [[ $(git -C "$xr" rev-parse HEAD) == "$GHOST_VR_COMMIT" && -f $xr/LICENSES/MIT.txt ]] || {
+    git -C "$xr" sparse-checkout set core pc/ps5xr LICENSES; git -C "$xr" checkout -q "$GHOST_VR_COMMIT"; }
   xr_flags=(-std=gnu11 -O2 -fPIC -ffunction-sections -fdata-sections -w -I"$xr/pc/ps5xr/runtime/src" -I"$xr/core"
     -I"$xr/pc/ps5xr/third_party/openxr/include" -I"$work/PS5_Mesa/include")
   for f in "$xr"/pc/ps5xr/runtime/src/*.c "$xr"/core/*.c; do
@@ -75,8 +77,7 @@ if [[ -n $headset ]]; then
 fi
 if [[ $kind == game ]]; then
   for f in stacks exit output; do cc -O2 -c "$here/title/$f.c" -o "$out/$f.o"; objects+=("$out/$f.o"); done
-  if [[ -n $headset ]]; then cc "${xr_flags[@]}" -DHEADSET=$headset -c "$here/title/headset.c" -o "$out/headset.o"
-  else cc -O2 -c "$here/title/headset.c" -o "$out/headset.o"; fi
+  cc "${xr_flags[@]}" -DHEADSET=$headset -c "$here/title/headset.c" -o "$out/headset.o"
   objects+=("$out/headset.o")
   # FaceShip names some of the game's functions. The stand-in has none: each is a trap here.
   "$sdk/bin/llvm-nm" "$rust" 2>/dev/null | awk '$NF ~ /^(orig_)?fn_[0-9a-f]+$/ { if ($(NF-1) == "U") u[$NF]; else d[$NF] }
@@ -129,15 +130,11 @@ if [[ $kind == update ]]; then
   python3 -c 'import sys; b = open(sys.argv[1], "rb").read(); assert b.count(b"faceship-update-mark--A") == 1; open(sys.argv[2], "wb").write(b.replace(b"faceship-update-mark--A", b"faceship-update-mark--B"))' "$out/eboot.elf" "$out/new.elf"
   "$tool" self --sign --in "$out/new.elf" --out "$app/eboot.new" --magic 0x1D3D154F
 fi
-if [[ -n $headset ]]; then
+if [[ $headset == 1 ]]; then
   cp "$here/title/param-vr.json" "$app/sce_sys/param.json"
-  # No debug server: PS5XR's listens to the whole network.
-  printf 'debug_port = 0\nrefresh = 90\n' > "$app/ps5xr.ini"
-  # Pictures of 2380x2428 an eye, not 3400x3468: two of those took the card 27 ms, and there are 16.7.
-  [[ $kind == vr ]] || printf 'debug_port = 0\nrefresh = 120\nlock = 60\nrender_scale = 0.7\n' > "$app/ps5xr.ini"
+  # No debug server: PS5XR's listens to the whole network. (FaceShip says so itself: title/headset.c.)
+  [[ $kind != vr ]] || printf 'debug_port = 0\nrefresh = 90\n' > "$app/ps5xr.ini"
   [[ $kind == vr ]] || sed -i 's/96407/96408/g; s/"titleName": "FaceShip VR Test"/"titleName": "FaceShip VR"/' "$app/sce_sys/param.json"
-  # For the TV too: attribute3 without 0x800, "for the headset only".
-  [[ $headset != 2 ]] || sed -i 's/96408/96409/g; s/"titleName": "FaceShip VR"/"titleName": "FaceShip TV and VR"/; s/"attribute3": 67636288/"attribute3": 67634240/' "$app/sce_sys/param.json"
 fi
 [[ $id != PPSA96405 ]] || sed -i 's/96402/96405/g; s/"titleName": "FaceShip"/"titleName": "FaceShip Converter Test"/' "$app/sce_sys/param.json"
  python3 "$here/title/icon.py" "$app/sce_sys/icon0.png"

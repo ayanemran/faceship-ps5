@@ -282,3 +282,7 @@ folder. PS5XR's log is `/data/faceship/headset.log`.
 ("for the headset only"), and VR mode in the settings, followed by Restart Game, chooses.
 By the logs: it reopened itself four times, between the TV and the headset, and PS5XR shut down cleanly both times. The TV still had
 3840x2160 at 119.88 Hz with HDR10; the headset 59 to 60 a second after the first 15 s. Opening it with the headset off is not known to be tried.
+
+Version 1.4.0, not run yet: VR mode is in the usual FaceShip (`title.sh game` and `share`), in place of `title.sh both`. PS5XR's settings are in
+`title/headset.c`. The console keeps its own copy of param.json from when the tile was added (`/user/appmeta`), so an update from 1.3.0
+may need the tile deleted and added again before the headset is found: to be seen.

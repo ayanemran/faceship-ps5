@@ -23,7 +23,7 @@ while left:
 d["packages"] = [p for p in d["packages"] if p["id"] in used]; json.dump(d, sys.stdout)' | python3 "$here/windows/licenses.py" | sed "1s/.*/The Rust crates in the program, and the licences they come with./" > "$lic/Rust-crates.txt"
 cp "$kit/share/"{Rust.html,LLVM.txt} "$lic/"
 for f in "$crates"epaint_default_fonts-0.29.1/fonts/*.txt; do cp "$f" "$lic/font-$(basename "$f")"; done
-cp "$kit/licenses/"{PS5_Vulkan-NOTICE.md,Mesa.txt,Mesa-MIT.txt,zlib.txt} "$lic/"
+cp "$kit/licenses/"{PS5_Vulkan-NOTICE.md,Mesa.txt,Mesa-MIT.txt,zlib.txt,PS5XR-notices.md,PS5XR-MIT.txt,PS5XR-Apache-2.0.txt,PS5XR-OFL-1.1.txt} "$lic/"
 cp "$here/title/share-readme.txt" "$app/README.txt"; sed -i "s/@VERSION@/$version/" "$app/README.txt"
 
 # Only what is meant to be there, and nothing of the game or of whoever built it.

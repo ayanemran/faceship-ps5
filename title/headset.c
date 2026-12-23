@@ -1,5 +1,5 @@
 /* The headset, in the titles made for it (title.sh vrgame, built with HEADSET=1, which is played in
-   nothing else; title.sh both, HEADSET=2, where VR mode in the settings says): PS5XR, an OpenXR
+   nothing else; every other FaceShip, HEADSET=2, where VR mode in the settings says): PS5XR, an OpenXR
    runtime from Ghost-VR, is linked in. Every other title says it has none. FaceShip asks here
    (crates/xr/src/loader.rs); title/exit.c ends the headset before the title ends, as the console's
    head tracker faults if it is still running then. */
@@ -40,9 +40,14 @@ static void *keeper(void *unused) {
 static void set_up(void) {
     static const ps5xr_host_config host = {.config_path = "/app0/ps5xr.ini",
         .host_owns_dualsense = 1 /* FaceShip reads it itself */};
-    /* The headset at 120 Hz with a new picture every second time (lock = 60 in ps5xr.ini): the game
+    /* The headset at 120 Hz with a new picture every second time (PS5XR's lock): the game
        makes 60 a second. Said here, as PS5XR would sooner go by what it learned of a run before. */
     setenv("PW_PS5XR_REFRESH", "120", 1);
+    setenv("PW_PS5XR_LOCK", "60", 1);
+    /* Pictures of 2380x2428 an eye, not 3400x3468: two of those took the card 27 ms, and there are 16.7. */
+    setenv("PW_PS5XR_RENDER_SCALE", "0.7", 1);
+    /* No debug server: PS5XR's listens to the whole network. */
+    setenv("PW_PS5XR_DEBUG_PORT", "0", 1);
     rename(LOG, "/data/faceship/headset-before.log");
     ps5xr_set_host(&host);
     atomic_store(&asked, 1);

@@ -77,4 +77,7 @@ lic="$kit/licenses"; mkdir -p "$lic"
 cp "$work/PS5_Mesa/docs/license.rst" "$lic/Mesa.txt"; cp "$work/PS5_Mesa/licenses/MIT" "$lic/Mesa-MIT.txt"
 cp "$work/PS5_Vulkan/NOTICE.md" "$lic/PS5_Vulkan-NOTICE.md"
 cp "$work"/PS5_Vulkan/.deps/native/zlib/zlib-*/LICENSE "$lic/zlib.txt"
+# PS5XR (GPL-3.0), what it took from others, and their licences.
+cp "$work/ghost-vr/THIRD_PARTY_NOTICES.md" "$lic/PS5XR-notices.md"
+for f in MIT Apache-2.0 OFL-1.1; do cp "$work/ghost-vr/LICENSES/$f.txt" "$lic/PS5XR-$f.txt"; done
 du -sh "$kit"; echo "Made $kit"

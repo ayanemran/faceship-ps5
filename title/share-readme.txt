@@ -20,6 +20,10 @@ HD textures cannot be made on the PS5 yet. If FaceShip on a PC has made them, co
 When a newer version is out, FaceShip asks as it starts: X downloads it from this project's GitHub page and puts it in place, O
 plays and asks again in a week. It sends nothing about you. To never look, put --no-updates in /data/faceship/options.txt.
 
+To play on a PSVR2 that is set up on your PS5: save, turn the headset on, press the touchpad, open VR, switch VR mode on and choose
+Restart Game. The left Sense controller's Create opens the same settings; switch VR mode off there to go back to the TV. If the headset
+is not found after an update from before 1.4.0, delete FaceShip's tile on the home screen and let ShadowMountPlus add it again.
+
 The touchpad opens the settings. The log is /data/faceship/game.log.
 
 Please do not share your .rvz or the folder /data/faceship: they hold the game.

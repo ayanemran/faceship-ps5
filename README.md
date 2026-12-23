@@ -16,6 +16,7 @@ Tested on one PS5 (firmware 13.20) with the USA version:
 - 120 fps in play on a TV that takes 4K at 120 Hz (the menus at the start run at 60), otherwise 60 fps
 - HD textures, made on your own PC
 - DualSense: motion aiming, rumble and touchpad
+- PSVR2: a switch in the game's settings, with three views and the Sense controllers' motion (see [Playing in VR](#playing-in-vr))
 
 ## Two ways to install it
 | | On the PS5 alone | With a PC |
@@ -82,13 +83,38 @@ Please do not share the finished game: it is made from your disc.
 - Your saves, settings and textures are in `/data/faceship` on the PS5.
 - For 120 fps, set 120 Hz Output to Automatic in the PS5's Screen and Video settings.
 
+## Playing in VR
+For a PSVR2 that is already set up on your PS5. VR is off until you switch it on, and FaceShip plays on the TV as ever without it.
+
+1. Save your game: starting again loses what you did since the last save.
+2. Turn the headset on. In FaceShip's settings (touchpad), open **VR**, switch **VR mode** on and choose **Restart Game**.
+3. To go back to the TV, switch it off in the same place and choose **Restart Game**.
+
+**VR view** in the same menu has three: Theater (the game on a big screen in front of you), Immersive (the game's world all around you, seen from
+its own camera) and First person (from Mario's eyes). They change at once. The moving camera of the last two can make you feel unwell: begin with
+Theater, and stop if it does.
+
+| Sense controllers | |
+|---|---|
+| Create (left) | opens and closes the settings; so does holding both sticks in for a second |
+| Options (right), or Triangle | pause |
+| Create or Options, held for a second | puts the view in front of you again |
+
+The headset runs at 120 Hz with 60 pictures a second, which is the game's own speed. HDR and the 120 fps of the TV are not used there. If the headset
+is off or cannot be used, the game opens on the TV; `/data/faceship/headset.log` then says more.
+
+If you had FaceShip before version 1.4.0 and the headset is not found, delete FaceShip's tile on the home screen and let ShadowMountPlus add it again:
+the PS5 may still have the old title's settings.
+
+## If the icon is old
 If the home screen still shows an older icon after an update, delete FaceShip's tile there and let ShadowMountPlus add it
 again. Your saves are kept: they are in `/data/faceship`.
 
 ## Known limits
 - The European and Japanese versions have not been tried on a PS5.
 - Very heavy scenes can drop to 60 fps for some seconds. Mario's shadow can stutter slightly under him at 120 fps.
-- DLSS, XeSS, FSR 4, path tracing and VR are not in the PS5 version.
+- VR has been tried on one PS5 (firmware 13.20) with one PSVR2. It can drop below 60 for the first seconds and in heavy scenes.
+- DLSS, XeSS, FSR 4 and path tracing are not in the PS5 version.
 
 If something goes wrong, the installer's Details show its log, and `/data/faceship/game.log` is the game's. Look through a log for
 anything private before you post it.
