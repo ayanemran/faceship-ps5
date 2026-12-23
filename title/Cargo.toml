@@ -8,6 +8,9 @@ crate-type = ["staticlib"]
 libc = "0.2"
 # FaceShip's version. No "loaded": the driver is linked in, not looked up.
 ash = { version = "=0.38.0", default-features = false, features = ["std", "debug"] }
+[features]
+# title.sh code: only whether a title may run code it made (made.rs).
+code = []
 [profile.release]
 debug = 0
 [workspace]

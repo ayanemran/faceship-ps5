@@ -5,6 +5,8 @@ use std::io::Write;
 #[path = "../../probe/src/tests.rs"]
 mod tests;
 mod memory;
+#[cfg(feature = "code")]
+mod made;
 mod screen;
 
 extern "C" {
@@ -27,6 +29,13 @@ pub extern "C" fn main(_argc: c_int, _argv: *const *const c_char) -> c_int {
     let mut say = |s: String| { klog(&s);
         if let Some(f) = log.as_mut() { let _ = writeln!(f, "{s}"); } };
     say("FaceShip title test starts".into());
+    #[cfg(feature = "code")]
+    return made::run(&mut say);
+    #[allow(unreachable_code)]
+    { others(&mut say) }
+}
+
+fn others(mut say: &mut dyn FnMut(String)) -> c_int {
     let hidden = unsafe { sceSystemServiceHideSplashScreen() };
     say(format!("splash screen dismissed: {hidden}"));
     let _ = tests::FOLDER.set("/app0/faceship-probe");

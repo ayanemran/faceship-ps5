@@ -2,14 +2,15 @@
 # title.sh test : the small test title, to work/dist/PPSA96401
 # title.sh game : FaceShip itself, to work/dist/PPSA96402. Without the game's recompiled code in
 #                 work/Faceship/game/code it is a test of FaceShip's picture, sound and controllers.
-# Both after ./driver.sh setup and release.
+# title.sh code : a small test of whether a title may run code it made itself, to work/dist/PPSA96403
+# All after ./driver.sh setup and release.
 # The link follows PS5_Vulkan's build-radv-title.sh; the import check is PS5_MarioGalaxy's idea.
 set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd); work="$here/work"; vk="$work/PS5_Vulkan"
 sdk="$vk/.deps/native/ps5-payload-sdk"; native="$vk/tooling/native"; tool="$vk/build/host/ps5-native-tool"
 archive="$vk/.deps/native/radv-release/lib/libvulkan_radeon.ps5.a"
 kind=${1:-test}
-case $kind in test) id=PPSA96401 ;; game) id=PPSA96402 ;; *) echo "usage: title.sh test|game" >&2; exit 2 ;; esac
+case $kind in test) id=PPSA96401 ;; game) id=PPSA96402 ;; code) id=PPSA96403 ;; *) echo "usage: title.sh test|game|code" >&2; exit 2 ;; esac
 out="$work/title-$kind"; mkdir -p "$out"
 for f in "$archive" "$tool" "$vk/runtime/libc.prx"; do [[ -e $f ]] || { echo "missing $f: run ./driver.sh" >&2; exit 2; }; done
 
@@ -17,8 +18,9 @@ export RUSTUP_TOOLCHAIN=${FACESHIP_TOOLCHAIN:-1.97.0} RUSTC_BOOTSTRAP=1 RUST_LIB
 export CARGO_TARGET_DIR="$work/target" PS5_PAYLOAD_SDK="$sdk"
 export RUSTFLAGS="-C target-cpu=znver2 -C relocation-model=pic -Z tls-model=emulated"
 opts=(--release --ignore-rust-version -Z build-std=std,panic_unwind --target x86_64-unknown-freebsd)
-if [[ $kind == test ]]; then
-  about="$here/title"; (cd "$here/title" && cargo build "${opts[@]}")
+if [[ $kind != game ]]; then
+  about="$here/title"; [[ $kind == test ]] || opts+=(--features code)
+  (cd "$here/title" && cargo build "${opts[@]}")
   rust="$CARGO_TARGET_DIR/x86_64-unknown-freebsd/release/libtitle.a"
 else
   about="$here/faceship-title"; game="$work/Faceship/game"; export CARGO_TARGET_DIR="$work/target-ps5"
@@ -42,6 +44,7 @@ cc -std=c++20 -O2 -fno-exceptions -fno-rtti -c "$native/app_crt.cpp" -o "$out/ap
 cc -O2 -c "$here/shim.c" -o "$out/shim.o"
 cc -O2 -c "$here/title/libc.c" -o "$out/libc.o"
 objects=("$out/app_crt.o" "$out/shim.o" "$out/libc.o")
+[[ $kind != code ]] || { cc -O2 -c "$here/title/code.c" -o "$out/code.o"; objects+=("$out/code.o"); }
 if [[ $kind == game ]]; then
   for f in stacks exit output; do cc -O2 -c "$here/title/$f.c" -o "$out/$f.o"; objects+=("$out/$f.o"); done
   # FaceShip names some of the game's functions. The stand-in has none: each is a trap here.
@@ -64,11 +67,11 @@ for n in stat fstat readdir; do radv_link_flags+=("--defsym=$n@FBSD_1.0=rs_$n");
 radv_link_flags+=("--defsym=lstat@FBSD_1.0=title_lstat")
 # The answers in title/libc.c, kept local: a title may export nothing.
 names=$(grep -oE '\b(NO|YES)\([a-z0-9_]+\)' "$here/title/libc.c" | sed 's/.*(\(.*\))/\1/' | grep -vx name)
-also=; [[ $kind == test ]] || also=_exit
+also=; [[ $kind != game ]] || also=_exit
 { echo '{ local:'; printf '  %s;\n' $names pthread_setname_np $also; echo '};'; } > "$out/local.map"
 for n in $names; do radv_link_flags+=("--defsym=$n=title_$n"); done
 radv_link_flags+=(--version-script "$out/local.map")
-[[ $kind == test ]] || radv_link_flags+=(--defsym=_exit=title_exit --wrap=exit --defsym=__wrap_exit=title_exit)
+[[ $kind != game ]] || radv_link_flags+=(--defsym=_exit=title_exit --wrap=exit --defsym=__wrap_exit=title_exit)
 link=("${radv_linker_script[@]}" --eh-frame-hdr "${radv_link_flags[@]}"
   --version-script "$native/app-symbols.map" --exclude-libs=ALL -e _start -o "$out/pie.elf"
   "${objects[@]}" "$rust" "$out/libSceAgc.so" "$out/libSceAgcDriver.so"
@@ -89,7 +92,8 @@ missing=$(comm -23 \
 app="$work/dist/$id"; rm -rf "$app"; mkdir -p "$app/sce_sys" "$app/sce_module"
 "$tool" self --sign --in "$out/eboot.elf" --out "$app/eboot.bin" --magic 0x1D3D154F
 "$tool" self --inspect --file "$app/eboot.bin"
-cp "$about/sce_sys/param.json" "$app/sce_sys/"; python3 "$here/title/icon.py" "$app/sce_sys/icon0.png"
+cp "$about/sce_sys/param.json" "$app/sce_sys/"; [[ $kind != code ]] || cp "$here/title/param-code.json" "$app/sce_sys/param.json"
+ python3 "$here/title/icon.py" "$app/sce_sys/icon0.png"
 (cd "$vk/runtime" && sha256sum --check --strict --quiet libc.prx.sha256); cp "$vk/runtime/libc.prx" "$app/sce_module/"
 if [[ $kind == game ]]; then
   game=${FACESHIP_GAME:-$work/Faceship/extracted}
