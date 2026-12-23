@@ -113,7 +113,8 @@ again. Your saves are kept: they are in `/data/faceship`.
 ## Known limits
 - The European and Japanese versions have not been tried on a PS5.
 - Very heavy scenes can drop to 60 fps for some seconds. Mario's shadow can stutter slightly under him at 120 fps.
-- VR has been tried on one PS5 (firmware 13.20) with one PSVR2. It can drop below 60 for the first seconds and in heavy scenes.
+- VR has been tried on one PS5 (firmware 13.20) with one PSVR2. The first time in VR can run at about 45 pictures
+  a second for a minute or more; it adjusts itself for the next start. Heavy scenes can drop too.
 - DLSS, XeSS, FSR 4 and path tracing are not in the PS5 version.
 
 If something goes wrong, the installer's Details show its log, and `/data/faceship/game.log` is the game's. Look through a log for

@@ -283,6 +283,12 @@ folder. PS5XR's log is `/data/faceship/headset.log`.
 By the logs: it reopened itself four times, between the TV and the headset, and PS5XR shut down cleanly both times. The TV still had
 3840x2160 at 119.88 Hz with HDR10; the headset 59 to 60 a second after the first 15 s. Opening it with the headset off is not known to be tried.
 
-Version 1.4.0, not run yet: VR mode is in the usual FaceShip (`title.sh game` and `share`), in place of `title.sh both`. PS5XR's settings are in
-`title/headset.c`. The console keeps its own copy of param.json from when the tile was added (`/user/appmeta`), so an update from 1.3.0
-may need the tile deleted and added again before the headset is found: to be seen.
+Version 1.4.0 (`./title.sh share`, PPSA96402, put over 1.3.0): "all works". VR mode is in the usual FaceShip (`title.sh game` and `share`),
+in place of `title.sh both`. PS5XR's settings are in `title/headset.c`. By the logs, 3 min 25 s:
+
+- Four starts, going to the headset and back by Restart Game, then closed from the PS5's menu; no error recorded. The TV had 3840x2160 at 119.88 Hz with HDR10.
+- The headset was found without the tile being added again, though `/user/appmeta` still had 1.3.0's param.json: the console
+  goes by the folder's own.
+- The first time in the headset (1 min 50 s) 13 of 18 readings were 41 to 57 a second, the last five 59 to 60. PS5XR sent 3392x3456 an eye; it
+  learns from each run (`/app0/ps5xr-output.txt`), sent 1984x2048 the second time, and that held 60 for its 22 s. An idea for later: begin lower.
+- Not tried: opening it with VR mode on and the headset off, and an update from GitHub itself.
