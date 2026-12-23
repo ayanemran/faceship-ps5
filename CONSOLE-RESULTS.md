@@ -295,4 +295,6 @@ in place of `title.sh both`. PS5XR's settings are in `title/headset.c`. By the l
 
 1.4.0 with VR mode on and the headset off, tried after it was published: the PS5 says VR is needed, and the game goes on behind that message. `sceHmd2Open`
 succeeds for a headset that is off; only the status in its device information says so (2, where a ready one has 0). 1.4.1 asks for that
-(`title_headset_ready` in `title/headset.c`), ends PS5XR and plays on the TV, with a notification. Not run yet.
+(`title_headset_ready` in `title/headset.c`), ends PS5XR and plays on the TV, with a notification.
+Run with the headset off: it opens on the TV, 3840x2160 at 119.88 Hz with HDR10, first picture after 0.45 s, and closes cleanly.
+With the headset on it opens in VR as before (status 0; 71 s, 52 to 60 pictures a second), closes cleanly, and the next start with it off is on the TV again.
