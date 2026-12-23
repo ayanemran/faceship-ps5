@@ -40,6 +40,7 @@ fn network() {
     }
     for host in ["github.com", "api.github.com"] { note(&format!("the system's name lookup: {host}: {:?}", update::look_up(host))); }
     note(&format!("info: {:.1} s; the clock says {:?}", start.elapsed().as_secs_f32(), std::time::UNIX_EPOCH.elapsed().map(|d| d.as_secs())));
+    steps();
     let file = update::fetch(update::LATEST, |_| true).and_then(|a| update::read_release(&a, |n| n.ends_with(".exe")));
     let file = match file { Ok(f) => f, Err(e) => return note(&format!("NO: GitHub was not asked: {e}")) };
     note(&format!("YES: GitHub answered: version {}, {} bytes", file.version, file.size));
@@ -47,6 +48,32 @@ fn network() {
     match update::download(&file, |_| true) {
         Ok(b) => { let s = start.elapsed().as_secs_f32(); note(&format!("YES: downloaded and checked: {} bytes in {s:.1} s, {:.1} MB/s", b.len(), b.len() as f32 / 1e6 / s)) }
         Err(e) => note(&format!("NO: the download: {e}")),
+    }
+}
+
+/// Which of the ways to a connection the console allows.
+fn steps() {
+    extern "C" {
+        fn sceNetSocket(name: *const std::ffi::c_char, family: c_int, kind: c_int, protocol: c_int) -> c_int;
+        fn sceNetConnect(socket: c_int, to: *const u8, size: u32) -> c_int;
+        fn sceNetSocketClose(socket: c_int) -> c_int;
+    }
+    let Some(ip) = update::look_up("github.com").ok().and_then(|a| a.first().copied()) else { return };
+    let ip = ip.octets();
+    let to = [16, 2, 443u16.to_be_bytes()[0], 443u16.to_be_bytes()[1], ip[0], ip[1], ip[2], ip[3], 0, 0, 0, 0, 0, 0, 0, 0u8];
+    let why = |n: c_int| if n >= 0 { "yes".to_string() } else { format!("no, {n:#x}, {}", std::io::Error::last_os_error()) };
+    // SAFETY: plain calls; `to` is a whole address of 16 bytes.
+    unsafe {
+        for (name, kind) in [("plain", libc::SOCK_STREAM), ("plain, close-on-exec", libc::SOCK_STREAM | libc::SOCK_CLOEXEC)] {
+            let s = libc::socket(libc::AF_INET, kind, 0);
+            note(&format!("info: {name} socket: {}", why(s)));
+            if s >= 0 { note(&format!("info: {name} connect: {}", why(libc::connect(s, to.as_ptr().cast(), 16)))); libc::close(s); }
+        }
+        let s = sceNetSocket(c"steps".as_ptr(), 2, 1, 0);
+        note(&format!("info: the system's socket: {}", why(s)));
+        if s >= 0 { note(&format!("info: plain connect on it: {}", why(libc::connect(s, to.as_ptr().cast(), 16)))); sceNetSocketClose(s); }
+        let s = sceNetSocket(c"steps".as_ptr(), 2, 1, 0);
+        if s >= 0 { note(&format!("info: the system's connect: {}", why(sceNetConnect(s, to.as_ptr(), 16)))); sceNetSocketClose(s); }
     }
 }
 

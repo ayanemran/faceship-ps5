@@ -3,12 +3,14 @@
 //! that was there is kept beside the new one until that has started.
 
 mod names;
+mod sockets;
 
 use sha2::{Digest, Sha256};
 use std::io::{Cursor, Read};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
+use ureq::unversioned::transport::{Connector, RustlsConnector};
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 pub use names::{Names, look_up};
@@ -53,7 +55,7 @@ fn agent() -> ureq::Agent {
         .timeout_recv_response(Some(Duration::from_secs(20)))
         .timeout_recv_body(Some(Duration::from_secs(1200)))
         .build();
-    ureq::Agent::with_parts(config, ureq::unversioned::transport::DefaultConnector::default(), Names)
+    ureq::Agent::with_parts(config, ().chain(sockets::Sockets).chain(RustlsConnector::default()), Names)
 }
 
 /// What is at `url`. `told` hears how many bytes are there, and says whether to go on.

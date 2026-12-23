@@ -235,3 +235,12 @@ Not tried: an image on a USB drive, a full disk, the messages for a wrong or mis
 The version made to be shared (`./title.sh share`), as PPSA96402 over a usual installation, 2026-12-22: "everything looks great".
 It took up the usual saves, settings and 3,500 HD textures; code made in 0.49 s; closed cleanly. 35 s long: the game's thread
 median 10.5 ms, 99% 14.8 ms, 0.68% over 16.7 ms. Its first start with no unpacked game was run only as PPSA96405.
+
+## A title that updates itself, 2026-12-22
+
+`./title.sh update` (PPSA96406), run 1:
+
+- A title can put another program in the place of its own `/app0/eboot.bin` while it runs (two renames), and
+  `sceSystemServiceLoadExec("/app0/eboot.bin")` then opens the new one. Putting the earlier one back works the same way.
+- `getaddrinfo` finds no names in a title; the system's `sceNetResolverStartNtoa` does, in under 0.1 s.
+- A connection by the plain calls that Rust's std makes is refused: "Permission denied" (13). Not yet known which call.
