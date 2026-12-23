@@ -271,7 +271,9 @@ headset at 120 Hz), none without tracking, the longest wait 18.5 ms. PS5XR recom
 
 `./title.sh vrgame` (PPSA96408), FaceShip's own VR mode, run 1 (about 3 minutes): **it works**, all three views, with the Sense controllers' motion.
 But slowly, by PS5XR's log: 45 pictures a second in the theater, 25 to 42 later on, ending in full dive at about 30. The graphics card took 11 to 12 ms
-a picture in the theater (and PS5XR 4 more), 27 all round, at 3400x3468 an eye with 8x MSAA. For run 2 (not run yet): 2380x2428,
+a picture in the theater (and PS5XR 4 more), 27 all round, at 3400x3468 an eye with 8x MSAA. Run 2: "super smooth now, everything works amazing". 2380x2428,
 at most 4x MSAA, a small panel picture all round, and a picture on every second refresh of 120 Hz, as the game makes 60 a second.
+By the log, 2 min 50 s: mostly 58 to 60 a second in all three views; the card 9 to 12 ms a picture all round and 7 in the theater
+(PS5XR 1.3 to 2.8 more). Two stretches at 46 to 48: the first 10 to 15 s, and about 20 s in the first-person view.
 The left Sense's Create opens the settings menu (both sticks held do too). It uses the usual title's
 folder. PS5XR's log is `/data/faceship/headset.log`.
