@@ -30,7 +30,7 @@ fn main() {
         let mut entry = archive.by_index(i).unwrap();
         let mut right = Vec::new();
         entry.read_to_end(&mut right).unwrap();
-        let path = entry.name().strip_prefix("PPSA96402/").unwrap().to_string();
+        let path = entry.name().unwrap().strip_prefix("PPSA96402/").unwrap().to_string();
         assert!(std::fs::read(app.join(&path)).unwrap() == right, "{path}");
     }
     println!("{name}: {} files in place", archive.len());
