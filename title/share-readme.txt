@@ -12,7 +12,12 @@ Tested on one PS5, firmware 13.20.
    Then it opens again by itself and the game starts. The .rvz can be deleted after that.
 
 If you already have FaceShip from the PC installer, this takes its place and keeps your saves, settings and textures.
-They are all in /data/faceship. The touchpad opens the settings. The log is /data/faceship/game.log.
+They are all in /data/faceship.
+
+HD textures cannot be made on the PS5 yet. If FaceShip on a PC has made them, copy its folder hd/pack to
+/data/faceship/hd/pack, and they are used from the next start.
+
+The touchpad opens the settings. The log is /data/faceship/game.log.
 
 Please do not share your .rvz or the folder /data/faceship: they hold the game.
 

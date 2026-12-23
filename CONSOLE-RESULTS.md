@@ -231,3 +231,7 @@ PPSA96405 with only the player's `.rvz` (American version, 1.23 GB, Zstandard) i
 - The game's thread, fast-forward left out: median 12.2 ms, 99% 14.3 ms, 0.32% over 16.7 ms (3,467 frames).
 
 Not tried: an image on a USB drive, a full disk, the messages for a wrong or missing image.
+
+The version made to be shared (`./title.sh share`), as PPSA96402 over a usual installation, 2026-12-22: "everything looks great".
+It took up the usual saves, settings and 3,500 HD textures; code made in 0.49 s; closed cleanly. 35 s long: the game's thread
+median 10.5 ms, 99% 14.8 ms, 0.68% over 16.7 ms. Its first start with no unpacked game was run only as PPSA96405.
