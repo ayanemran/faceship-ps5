@@ -89,11 +89,11 @@ link=("${radv_linker_script[@]}" --eh-frame-hdr "${radv_link_flags[@]}"
 printf '%s\n' "${link[@]}" > "$out/link.args"  # for windows/make-kit.sh
 "$sdk/bin/prospero-lld" "${link[@]}"
 
-# Two libraries link here but give a title nothing, so a call into them would jump to address 0.
+# Three libraries link here but give a title nothing, so a call into them would jump to address 0.
 missing=$(comm -23 \
   <("$sdk/bin/llvm-nm" -D --undefined-only "$out/pie.elf" | awk '{ sub(/@.*/, "", $NF); print $NF }' | sort -u) \
   <(for so in "$sdk"/target/lib/*.so "$out"/libSce*.so; do
-      case ${so##*/} in libkernel_sys.so|libScePosixForWebKit.so) continue ;; esac
+      case ${so##*/} in libkernel_sys.so|libScePosixForWebKit.so|libSceRandom.so) continue ;; esac
       "$sdk/bin/llvm-nm" -D --defined-only "$so" 2>/dev/null | awk '{ sub(/@.*/, "", $NF); print $NF }'; done | sort -u))
 [[ -z $missing ]] || { echo "the console gives a title none of these:" $missing >&2; exit 1; }
 

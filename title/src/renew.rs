@@ -41,6 +41,12 @@ fn network() {
     for host in ["github.com", "api.github.com"] { note(&format!("the system's name lookup: {host}: {:?}", update::look_up(host))); }
     note(&format!("info: {:.1} s; the clock says {:?}", start.elapsed().as_secs_f32(), std::time::UNIX_EPOCH.elapsed().map(|d| d.as_secs())));
     steps();
+    extern "C" { fn getrandom(to: *mut u8, size: usize, flags: u32) -> isize; }
+    let (mut a, mut b) = ([0u8; 64], [0u8; 64]);
+    // SAFETY: both are as long as it is told.
+    let got = unsafe { [getrandom(a.as_mut_ptr(), 64, 0), getrandom(b.as_mut_ptr(), 64, 0)] };
+    let different = |x: &[u8; 64]| x.iter().collect::<std::collections::BTreeSet<_>>().len();
+    note(&format!("info: random numbers: {got:?} bytes, {} and {} different ones, {}", different(&a), different(&b), if a == b { "NO: twice the same" } else { "not the same" }));
     let file = update::fetch(update::LATEST, |_| true).and_then(|a| update::read_release(&a, |n| n.ends_with(".exe")));
     let file = match file { Ok(f) => f, Err(e) => return note(&format!("NO: GitHub was not asked: {e}")) };
     note(&format!("YES: GitHub answered: version {}, {} bytes", file.version, file.size));

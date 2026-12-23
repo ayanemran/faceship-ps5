@@ -1,5 +1,5 @@
-//! The connection to a server. The PS5 refuses a title the plain socket calls that Rust's std
-//! makes (error 13), so there it goes by the system's own, sceNet.
+//! The connection to a server. On the PS5 it goes by the system's own calls, sceNet: with those
+//! of Rust's std the first request was refused (error 13), though a plain socket and connect are not.
 
 use std::net::SocketAddr;
 use std::time::Duration;

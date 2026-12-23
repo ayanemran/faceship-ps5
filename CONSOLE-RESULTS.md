@@ -243,4 +243,10 @@ median 10.5 ms, 99% 14.8 ms, 0.68% over 16.7 ms. Its first start with no unpacke
 - A title can put another program in the place of its own `/app0/eboot.bin` while it runs (two renames), and
   `sceSystemServiceLoadExec("/app0/eboot.bin")` then opens the new one. Putting the earlier one back works the same way.
 - `getaddrinfo` finds no names in a title; the system's `sceNetResolverStartNtoa` does, in under 0.1 s.
-- A connection by the plain calls that Rust's std makes is refused: "Permission denied" (13). Not yet known which call.
+- The first request, made through Rust's std, was refused: "Permission denied" (13). It is not the connection: see run 2.
+
+Run 2 crashed, but told more:
+
+- A plain `socket` and `connect` to GitHub are allowed, and so are `sceNetSocket` and `sceNetConnect`.
+- The crash: `sceRandomGetRandomNumber`. libSceRandom links but is not loaded for a title, so the call jumped to address 0.
+  The random numbers now come from the kernel (`sysctl`, KERN_ARND). Not yet run.

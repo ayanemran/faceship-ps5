@@ -27,13 +27,17 @@ NO(setsid)
 NO(symlink)
 NO(symlinkat)
 mode_t YES(umask)(mode_t mask) { (void)mask; return 022; }
-/* The random numbers of secure connections: the console's own, 64 bytes at most a call. */
-int sceRandomGetRandomNumber(void *to, unsigned long size);
+/* The random numbers of secure connections: the kernel's own, and an error rather than poor ones.
+   (libSceRandom links, but is not loaded for a title: a call into it jumps to address 0.) */
+#include <sys/types.h>
+#include <sys/sysctl.h>
 long YES(getrandom)(void *to, unsigned long size, unsigned flags) {
+    int name[2] = {CTL_KERN, KERN_ARND};
+    size_t got = size > 64 ? 64 : size, asked = got;
     (void)flags;
-    if (size > 64) size = 64;
-    if (sceRandomGetRandomNumber(to, size) != 0) { errno = EIO; return -1; }
-    return (long)size;
+    if (sysctl(name, 2, to, &got, 0, 0) != 0) return -1;
+    if (asked != 0 && got == 0) { errno = EIO; return -1; }
+    return (long)got;
 }
 const char *YES(gai_strerror)(int code) { (void)code; return "address lookup failed"; }
 
