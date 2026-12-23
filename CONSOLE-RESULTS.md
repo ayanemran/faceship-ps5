@@ -249,4 +249,7 @@ Run 2 crashed, but told more:
 
 - A plain `socket` and `connect` to GitHub are allowed, and so are `sceNetSocket` and `sceNetConnect`.
 - The crash: `sceRandomGetRandomNumber`. libSceRandom links but is not loaded for a title, so the call jumped to address 0.
-  The random numbers now come from the kernel (`sysctl`, KERN_ARND). Not yet run.
+  The random numbers now come from the kernel (`sysctl`, KERN_ARND).
+
+Run 3: the kernel's random numbers work, 64 bytes a call. The connection opened, then `sceNetSetsockopt` refused the time to
+wait for an answer (0x80410116, "invalid"). The updater now asks without waiting, again and again, and keeps the time itself.

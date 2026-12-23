@@ -110,7 +110,7 @@ mod console {
     use std::ffi::{c_char, c_int, c_void};
     use std::io::{Error, ErrorKind, Result};
     use std::net::SocketAddr;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     unsafe extern "C" {
         fn sceNetInit() -> c_int;
@@ -118,7 +118,6 @@ mod console {
         fn sceNetConnect(socket: c_int, to: *const Address, size: u32) -> c_int;
         fn sceNetSend(socket: c_int, from: *const c_void, size: usize, flags: c_int) -> c_int;
         fn sceNetRecv(socket: c_int, to: *mut c_void, size: usize, flags: c_int) -> c_int;
-        fn sceNetSetsockopt(socket: c_int, level: c_int, name: c_int, value: *const c_int, size: u32) -> c_int;
         fn sceNetSocketClose(socket: c_int) -> c_int;
     }
 
@@ -133,16 +132,17 @@ mod console {
     }
     const INTERNET: c_int = 2;
     const STREAM: c_int = 1;
-    const SOCKET: c_int = 0xffff;
-    /// Both take microseconds in a plain number.
-    const SEND_WAIT: c_int = 0x1005;
-    const RECEIVE_WAIT: c_int = 0x1006;
+    /// Comes back at once when there is nothing yet. (The time to wait cannot be left to the system:
+    /// `sceNetSetsockopt` refuses it, 0x80410116.)
+    const AT_ONCE: c_int = 0x80;
+    const AGAIN: c_int = 35;
+    const PAUSE: Duration = Duration::from_millis(1);
 
     /// sceNet's errors are 0x804101xx, with FreeBSD's number of the error at the end.
     fn ok(call: &str, n: c_int) -> Result<usize> {
         match n {
             0.. => Ok(n as usize),
-            _ if matches!(n & 0xff, 35 | 60) => Err(ErrorKind::TimedOut.into()),
+            _ if matches!(n & 0xff, AGAIN | 60) => Err(ErrorKind::TimedOut.into()),
             _ => Err(Error::other(format!("{call}: {n:#010x}"))),
         }
     }
@@ -161,20 +161,23 @@ mod console {
                 Ok(socket)
             }
         }
-        fn within(&self, option: c_int, wait: Duration) -> Result<()> {
-            let us = wait.as_micros().min(c_int::MAX as u128) as c_int;
-            // SAFETY: as above.
-            ok("sceNetSetsockopt", unsafe { sceNetSetsockopt(self.0, SOCKET, option, &us, 4) }).map(|_| ())
+        /// Calls until it has done something, or `wait` is over.
+        fn until(&self, call: &str, wait: Duration, mut act: impl FnMut(c_int) -> c_int) -> Result<usize> {
+            let began = Instant::now();
+            loop {
+                match act(AT_ONCE) {
+                    n if n < 0 && n & 0xff == AGAIN && began.elapsed() < wait => std::thread::sleep(PAUSE),
+                    n => return ok(call, n),
+                }
+            }
         }
         pub fn send(&mut self, bytes: &[u8], wait: Duration) -> Result<usize> {
-            self.within(SEND_WAIT, wait)?;
             // SAFETY: `bytes` is as long as it says.
-            ok("sceNetSend", unsafe { sceNetSend(self.0, bytes.as_ptr().cast(), bytes.len(), 0) })
+            self.until("sceNetSend", wait, |flags| unsafe { sceNetSend(self.0, bytes.as_ptr().cast(), bytes.len(), flags) })
         }
         pub fn receive(&mut self, into: &mut [u8], wait: Duration) -> Result<usize> {
-            self.within(RECEIVE_WAIT, wait)?;
             // SAFETY: as above.
-            ok("sceNetRecv", unsafe { sceNetRecv(self.0, into.as_mut_ptr().cast(), into.len(), 0) })
+            self.until("sceNetRecv", wait, |flags| unsafe { sceNetRecv(self.0, into.as_mut_ptr().cast(), into.len(), flags) })
         }
     }
 

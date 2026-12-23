@@ -41,6 +41,7 @@ fn network() {
     for host in ["github.com", "api.github.com"] { note(&format!("the system's name lookup: {host}: {:?}", update::look_up(host))); }
     note(&format!("info: {:.1} s; the clock says {:?}", start.elapsed().as_secs_f32(), std::time::UNIX_EPOCH.elapsed().map(|d| d.as_secs())));
     steps();
+    talk();
     extern "C" { fn getrandom(to: *mut u8, size: usize, flags: u32) -> isize; }
     let (mut a, mut b) = ([0u8; 64], [0u8; 64]);
     // SAFETY: both are as long as it is told.
@@ -80,6 +81,40 @@ fn steps() {
         if s >= 0 { note(&format!("info: plain connect on it: {}", why(libc::connect(s, to.as_ptr().cast(), 16)))); sceNetSocketClose(s); }
         let s = sceNetSocket(c"steps".as_ptr(), 2, 1, 0);
         if s >= 0 { note(&format!("info: the system's connect: {}", why(sceNetConnect(s, to.as_ptr(), 16)))); sceNetSocketClose(s); }
+    }
+}
+
+/// A few bytes to a server and back, by each of the ways there are to send and receive.
+fn talk() {
+    extern "C" {
+        fn sceNetSocket(name: *const std::ffi::c_char, family: c_int, kind: c_int, protocol: c_int) -> c_int;
+        fn sceNetConnect(socket: c_int, to: *const u8, size: u32) -> c_int;
+        fn sceNetSend(socket: c_int, from: *const u8, size: usize, flags: c_int) -> c_int;
+        fn sceNetRecv(socket: c_int, to: *mut u8, size: usize, flags: c_int) -> c_int;
+        fn sceNetSocketClose(socket: c_int) -> c_int;
+    }
+    let Some(ip) = update::look_up("github.com").ok().and_then(|a| a.first().copied()) else { return };
+    let ip = ip.octets();
+    let to = [16, 2, 0, 80, ip[0], ip[1], ip[2], ip[3], 0, 0, 0, 0, 0, 0, 0, 0u8];
+    let ask = b"HEAD / HTTP/1.1\r\nHost: github.com\r\nConnection: close\r\n\r\n";
+    // SAFETY: plain calls on buffers of the sizes they are given.
+    unsafe {
+        for (name, flags) in [("the system's, at once", 0x80), ("the system's, waiting", 0), ("plain, at once", 0x80), ("plain, waiting", 0)] {
+            let system = name.starts_with("the");
+            let s = sceNetSocket(c"talk".as_ptr(), 2, 1, 0);
+            if s < 0 || sceNetConnect(s, to.as_ptr(), 16) < 0 { note(&format!("info: {name}: no connection")); continue }
+            let mut into = [0u8; 256];
+            let sent = if system { sceNetSend(s, ask.as_ptr(), ask.len(), flags) } else { libc::send(s, ask.as_ptr().cast(), ask.len(), flags) as c_int };
+            let start = Instant::now();
+            let mut got = -1;
+            while got < 0 && start.elapsed().as_secs() < 3 {
+                got = if system { sceNetRecv(s, into.as_mut_ptr(), 256, flags) } else { libc::recv(s, into.as_mut_ptr().cast(), 256, flags) as c_int };
+                if got < 0 && (flags == 0 || start.elapsed().as_millis() == 0) { note(&format!("info: {name}: at first {got:#x}, {}", std::io::Error::last_os_error())); }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            note(&format!("info: {name}: sent {sent}, got {got}: {:?}", String::from_utf8_lossy(&into[..got.clamp(0, 30) as usize])));
+            sceNetSocketClose(s);
+        }
     }
 }
 
