@@ -1,0 +1,21 @@
+FaceShip for PS5, version @VERSION@: Super Mario Galaxy 2 made on your PS5, from your own copy, with no PC program.
+
+No game files are in here. You need your own copy of the game: the American version (SB4E01), as an .rvz.
+Dolphin makes an .rvz from other kinds of image: right-click the game, Convert File, RVZ.
+
+You also need a jailbroken PS5 with kstuff-lite and ShadowMountPlus running, and about 2 GB free, besides the .rvz.
+Tested on one PS5, firmware 13.20.
+
+1. Copy the folder PPSA96402 to /data/homebrew on the PS5.
+2. Copy your .rvz to /data/faceship on the PS5 (make that folder if it is not there).
+3. Open FaceShip from the home screen. The first time, it unpacks your copy: about 5 minutes. Leave it open.
+   Then it opens again by itself and the game starts. The .rvz can be deleted after that.
+
+If you already have FaceShip from the PC installer, this takes its place and keeps your saves, settings and textures.
+They are all in /data/faceship. The touchpad opens the settings. The log is /data/faceship/game.log.
+
+Please do not share your .rvz or the folder /data/faceship: they hold the game.
+
+Free software under the GNU General Public License, version 3 or later, with no warranty. The texts are in licenses.
+The source and how to build it: https://github.com/ayanemran/faceship-ps5
+A fan project, not made, approved or supported by Nintendo, Sony or the FaceShip project.

@@ -19,4 +19,8 @@ On a PC (i7-14700F), 2026-12-22: 50,014 functions in 0.4 s, 53 MB of code. On th
 Unpacking, on a PC: from a plain disc image made of the unpacked files, every file came back the same. On the
 console, from a real `.rvz`: 286 s, and the game starts (CONSOLE-RESULTS.md).
 
+`./title.sh share`, then `./share.sh`: the same fit to be given to others, `work/share/FaceShip-PS5-<version>.zip`, as PPSA96402 with
+`/data/faceship`. Its icon is drawn by `title/icon-share.py`, its licences go with it, and `title/share-check.rs` looks through it for
+anything of the game's files. It publishes nothing.
+
 Still to do: the European and Japanese versions (`FACESHIP_REGION` as it is built, not tried).

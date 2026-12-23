@@ -21,11 +21,12 @@ This port only connects other people's work to the PS5. Thank you to:
 The PS5 port was written with Claude Code.
 
 ## The source of the installer's parts
-`FaceShip-PS5-Installer.exe` and `FaceShip-PS5-Installer.AppImage` hold FaceShip's source with this kit's patch, and programs built from open source:
+`FaceShip-PS5-Installer.exe` and `FaceShip-PS5-Installer.AppImage` hold FaceShip's source with this kit's patch, and programs built from open source.
+The version that makes the game on the PS5 itself (`FaceShip-PS5-<version>.zip`) is one of those programs, with this kit's `converter`:
 - FaceShip, commit `3aef36597dd2618f7b76915c980397f8a84993f1`, with `patches/faceship-0001-ps5.patch`
 - PS5_Vulkan, commit `7f492b4c6f67a4e8c8c67a4272cfeef22abea9cc`, with `patches/ps5-vulkan`
 - PS5_Mesa, commit `1ba9874f478657ccf6da72ce55f0260164cc0bd0`, with `patches/ps5-mesa`
 - PS5_PayloadSDK, at the commit PS5_Vulkan's `tools/setup-native-dependencies.sh` names
 
-`driver.sh`, `title.sh`, `windows/make-exe.sh` and `linux/make-app.sh` build them again. The licence texts are in the installer's folder,
+`driver.sh`, `title.sh`, `share.sh`, `windows/make-exe.sh` and `linux/make-app.sh` build them again. The licence texts are in the installer's folder,
 `kit\licenses`, once it has run. Nothing in it comes from Nintendo or Sony, nor from anyone's disc.
