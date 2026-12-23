@@ -132,6 +132,8 @@ if [[ -n $headset ]]; then
   cp "$here/title/param-vr.json" "$app/sce_sys/param.json"
   # No debug server: PS5XR's listens to the whole network.
   printf 'debug_port = 0\nrefresh = 90\n' > "$app/ps5xr.ini"
+  # Pictures of 2380x2428 an eye, not 3400x3468: two of those took the card 27 ms, and there are 16.7.
+  [[ $kind == vr ]] || printf 'debug_port = 0\nrefresh = 120\nlock = 60\nrender_scale = 0.7\n' > "$app/ps5xr.ini"
   [[ $kind == vr ]] || sed -i 's/96407/96408/g; s/"titleName": "FaceShip VR Test"/"titleName": "FaceShip VR"/' "$app/sce_sys/param.json"
 fi
 [[ $id != PPSA96405 ]] || sed -i 's/96402/96405/g; s/"titleName": "FaceShip"/"titleName": "FaceShip Converter Test"/' "$app/sce_sys/param.json"

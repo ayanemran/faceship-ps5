@@ -36,6 +36,9 @@ static void *keeper(void *unused) {
 static void set_up(void) {
     static const ps5xr_host_config host = {.config_path = "/app0/ps5xr.ini",
         .host_owns_dualsense = 1 /* FaceShip reads it itself */};
+    /* The headset at 120 Hz with a new picture every second time (lock = 60 in ps5xr.ini): the game
+       makes 60 a second. Said here, as PS5XR would sooner go by what it learned of a run before. */
+    setenv("PW_PS5XR_REFRESH", "120", 1);
     rename(LOG, "/data/faceship/headset-before.log");
     ps5xr_set_host(&host);
     atomic_store(&asked, 1);

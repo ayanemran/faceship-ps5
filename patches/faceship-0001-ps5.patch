@@ -646,6 +646,41 @@ index 5627c60..9ac8829 100644
          (true, false) => Some("VR mode comes on the next time the game starts."),
          (false, true) => Some("VR mode goes off the next time the game starts."),
          _ => None,
+diff --git a/crates/render/src/vr.rs b/crates/render/src/vr.rs
+index faaafa8..93b7f3e 100644
+--- a/crates/render/src/vr.rs
++++ b/crates/render/src/vr.rs
+@@ -234,7 +234,7 @@ impl Vr {
+         } else {
+             renderer.set_eyes(Some(eye_size))?;
+         }
+-        renderer.set_picture_size(Some(picture_size(&settings, eye_size)));
++        renderer.set_picture_size(Some(picture_for(&settings, eye_size, immersive)));
+         // (All round, the screen's picture shows the settings menu on the panel while it is open.)
+         renderer.set_vr_screen(true);
+         sb4_input::set_vr_view(view_code(settings.view));
+@@ -530,7 +530,7 @@ impl Vr {
+                 Err(e) => eprintln!("VR: {e}"),
+             }
+         }
+-        renderer.set_picture_size(Some(picture_size(&new, self.eye_size)));
++        renderer.set_picture_size(Some(picture_for(&new, self.eye_size, self.immersive)));
+     }
+ 
+     /// The settings file was just written with what is in effect: nothing there to follow.
+@@ -693,6 +693,12 @@ fn eye_size(xr: &Xr, settings: &VrSettings) -> (u32, u32) {
+     (fit(w, max_w).max(64), fit(h, max_h).max(64))
+ }
+ 
++/// The game's own picture's size. All round, only the settings menu's panel shows it: on a PS5, which
++/// has no time to spare, it is small then.
++fn picture_for(settings: &VrSettings, eye: (u32, u32), immersive: bool) -> (u32, u32) {
++    if cfg!(ps5) && immersive { (PICTURE_WIDTH.0, PICTURE_WIDTH.0 * 9 / 16) } else { picture_size(settings, eye) }
++}
++
+ /// How many pixels the game's picture has: as many as the headset gives the screen across the
+ /// part of the view it fills, a little more for sharpness, at 16:9.
+ pub(crate) fn picture_size(settings: &VrSettings, eye: (u32, u32)) -> (u32, u32) {
 diff --git a/crates/render/src/window/mod.rs b/crates/render/src/window/mod.rs
 index cda4b6f..30d04c1 100644
 --- a/crates/render/src/window/mod.rs
@@ -1779,6 +1814,40 @@ index 3043fb2..1fdbe99 100644
      }
  }
  
+diff --git a/crates/xr/src/controls.rs b/crates/xr/src/controls.rs
+index 40d3581..22ef3d9 100644
+--- a/crates/xr/src/controls.rs
++++ b/crates/xr/src/controls.rs
+@@ -151,7 +151,8 @@ fn profiles() -> [(&'static str, Suggested); 5] {
+                 (A::StickClick, Some("input/thumbstick/click"), Some("input/thumbstick/click")),
+                 (A::Primary, Some("input/x/click"), Some("input/a/click")),
+                 (A::Secondary, Some("input/y/click"), Some("input/b/click")),
+-                (A::Menu, Some("input/menu/click"), None),
++                // (The PSVR2's have one each: Create on the left, Options on the right.)
++                (A::Menu, Some("input/menu/click"), if cfg!(ps5) { Some("input/menu/click") } else { None }),
+             ],
+         ),
+         (
+@@ -401,8 +402,11 @@ impl Controls {
+         let options = left[3] && right[3];
+         let (menus, both_menus) = match self.kind {
+             VrPad::Wand | VrPad::Simple => self.menus.read([left[2], right[2]], time.as_nanos()),
++            // A PS5's Create opens the settings menu, as the DualSense's touchpad does.
++            _ if cfg!(ps5) => ([false, right[2]], false),
+             _ => ([left[2], right[2]], false),
+         };
++        let settings_menu = cfg!(ps5) && left[2];
+         let mut set = |on: bool, bit: u32| {
+             if on {
+                 remote.buttons |= bit;
+@@ -473,6 +477,7 @@ impl Controls {
+             // The upper buttons, or a menu button (all there is on a wand).
+             back: left[1] || right[1] || menus[LEFT] || menus[RIGHT],
+             both_sticks: options || both_menus,
++            menu: settings_menu,
+             ..Nav::default()
+         });
+         let hands = [LEFT, RIGHT].map(|hand| {
 diff --git a/crates/xr/src/lib.rs b/crates/xr/src/lib.rs
 index 7e03dd1..016aaa5 100644
 --- a/crates/xr/src/lib.rs
@@ -1879,7 +1948,7 @@ index 05d82d2..a050995 100644
  default-members = ["app"]
  
 diff --git a/game/app/src/main.rs b/game/app/src/main.rs
-index d2b2e19..bbfdd87 100644
+index d2b2e19..7c957f7 100644
 --- a/game/app/src/main.rs
 +++ b/game/app/src/main.rs
 @@ -7,6 +7,8 @@ extern crate sb4_runtime;
@@ -1921,16 +1990,21 @@ index d2b2e19..bbfdd87 100644
          if let Some(launcher) = self.from_launcher.filter(|&launcher| process_runs(launcher)) {
              eprintln!("restarting: the launcher starts the game again");
              // Everything is on disk (`before_exit` came before): the launcher need not wait for
-@@ -1937,7 +1944,7 @@ fn main() -> ExitCode {
+@@ -1936,8 +1943,12 @@ fn main() -> ExitCode {
+                 kits: kits_dir(),
                  anisotropy: settings.graphics.anisotropy,
                  texture_filter: settings.graphics.texture_filter,
++                // (Two eyes with a TV's 8x are too much for a PS5.)
++                #[cfg(ps5)]
++                msaa: if sb4_render::headset() { settings.graphics.msaa.min(4) } else { settings.graphics.msaa },
++                #[cfg(not(ps5))]
                  msaa: settings.graphics.msaa,
 -                interpolate: settings.graphics.frame_interpolation,
 +                interpolate: settings.graphics.frame_interpolation && sb4_render::room_between(),
                  frame_cap: settings.graphics.framerate_cap,
                  frame_cap_custom: settings.graphics.framerate_custom,
                  hd_pack: hd_pack.as_ref().map(|(dir, _)| dir.clone()),
-@@ -1965,6 +1972,10 @@ fn main() -> ExitCode {
+@@ -1965,6 +1976,10 @@ fn main() -> ExitCode {
              overlay: options.overlay.unwrap_or(settings.graphics.performance_overlay),
              game_files: disc.join("files"),
              // VR when the settings want it and a headset is there (else the monitor, as set).
