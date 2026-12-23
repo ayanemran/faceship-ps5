@@ -12,6 +12,6 @@ interpreter, one instruction at a time.
 - `./title.sh converted`: the PS5 title, PPSA96405, with saves of its own in `/data/faceship/nand-converted`.
 
 On a PC (i7-14700F), 2026-12-22: 50,014 functions in 0.4 s, 53 MB of code. On the title screen the game's thread takes about
-11% longer a frame than with compiled code (3.73 ms against 3.17 to 3.50), and draws the same. On the console: not yet run.
+11% longer a frame than with compiled code (3.73 ms against 3.17 to 3.50), and draws the same. On the console: 0.49 s, and it plays well (CONSOLE-RESULTS.md).
 
 Still to do: read the disc image (`.rvz`) on the console; the European and Japanese versions (`FACESHIP_REGION` as it is built, not tried).

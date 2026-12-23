@@ -205,3 +205,18 @@ The driver and the packaging are done. Next: FaceShip's own code.
   the game thread's time per frame, median 10.2 ms usual, 10.5 ms simple; 99%: 15.0 and 16.4 ms; over 16.7 ms: 0.12% and
   0.50% of frames. Both at 120. It is LLVM's work held back, not a real converter, which may be slower.
 - The controller's speaker opens (port type 4, mono) with no error. Not yet heard on the controller itself.
+
+## The game's code made on the console, 2026-12-22
+
+`./title.sh converted` (PPSA96405), five minutes of play: "runs perfectly". The program holds nothing of the game; it made
+all 50,014 functions from `/data/faceship/extracted/sys/main.dol` in 0.49 s (52.8 MB, in direct memory) and closed cleanly.
+
+The game's thread, fast-forward left out (another stretch of play than the others', so not a strict comparison):
+
+| Code | Median | 90% | 99% | Over 16.7 ms |
+|---|---|---|---|---|
+| Compiled by Rust (earlier) | 10.2 ms | 13.1 ms | 15.0 ms | 0.12% |
+| Converted on the console | 10.0 ms | 13.5 ms | 18.8 ms | 1.43% |
+
+200 of its 236 late frames are in one stretch of ten seconds, about 250 s in; without it, some 0.2%. What was on
+the screen then is not known, nor whether compiled code is late there too.
