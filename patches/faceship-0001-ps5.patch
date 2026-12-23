@@ -337,38 +337,47 @@ index 1e9c171..d790822 100644
          "A Steam Controller plays the sounds of the Wii Remote's speaker from its grips, as the remote did in your hand, instead of from the PC's speakers.",
          "Une manette Steam Controller joue les sons du haut-parleur de la Wiimote dans ses poignées, comme la Wiimote dans votre main, au lieu des haut-parleurs du PC.",
 diff --git a/crates/render/src/gpu.rs b/crates/render/src/gpu.rs
-index 22be856..38f1ff3 100644
+index 22be856..69f395b 100644
 --- a/crates/render/src/gpu.rs
 +++ b/crates/render/src/gpu.rs
-@@ -731,6 +731,9 @@ pub(crate) enum NativeWindow {
+@@ -731,6 +731,12 @@ pub(crate) enum NativeWindow {
      /// A Wayland surface (`wl_surface*`) on its connection (`wl_display*`).
      #[cfg(not(any(windows, target_os = "macos")))]
      Wayland { display: usize, surface: usize },
 +    /// The console's screen, whole (`VK_KHR_display`): there are no windows.
 +    #[cfg(ps5)]
 +    Screen,
++    /// None that shows (`VK_EXT_headless_surface`): the headset has the console's screen.
++    #[cfg(ps5)]
++    Headset,
      /// An Android window (`ANativeWindow*`).
      #[cfg(target_os = "android")]
      Android { window: usize },
-@@ -753,6 +756,8 @@ impl NativeWindow {
+@@ -753,6 +759,10 @@ impl NativeWindow {
              NativeWindow::Xlib { .. } => ash::khr::xlib_surface::NAME,
              #[cfg(not(any(windows, target_os = "macos")))]
              NativeWindow::Wayland { .. } => ash::khr::wayland_surface::NAME,
 +            #[cfg(ps5)]
 +            NativeWindow::Screen => ash::khr::display::NAME,
++            #[cfg(ps5)]
++            NativeWindow::Headset => ash::ext::headless_surface::NAME,
              #[cfg(target_os = "android")]
              NativeWindow::Android { .. } => ash::khr::android_surface::NAME,
          }
-@@ -781,6 +786,8 @@ impl NativeWindow {
+@@ -781,6 +791,12 @@ impl NativeWindow {
                  let info = vk::WaylandSurfaceCreateInfoKHR::default().display(display as *mut vk::wl_display).surface(surface as *mut vk::wl_surface);
                  unsafe { ash::khr::wayland_surface::Instance::new(entry, instance).create_wayland_surface(&info, None) }
              }
 +            #[cfg(ps5)]
 +            NativeWindow::Screen => return screen_surface(entry, instance),
++            #[cfg(ps5)]
++            NativeWindow::Headset => unsafe {
++                ash::ext::headless_surface::Instance::new(entry, instance).create_headless_surface(&vk::HeadlessSurfaceCreateInfoEXT::default(), None)
++            },
              #[cfg(target_os = "android")]
              NativeWindow::Android { window } => {
                  let info = vk::AndroidSurfaceCreateInfoKHR::default().window(window as *mut vk::ANativeWindow);
-@@ -791,6 +798,57 @@ impl NativeWindow {
+@@ -791,6 +807,57 @@ impl NativeWindow {
      }
  }
  
@@ -426,7 +435,7 @@ index 22be856..38f1ff3 100644
  /// Where the Vulkan loader is looked for on macOS, in order: what the player names, beside the
  /// game, in the app's frameworks, in the Vulkan SDK, and where Homebrew puts it.
  #[cfg(target_os = "macos")]
-@@ -1010,7 +1068,16 @@ fn load_vulkan() -> Result<Loader> {
+@@ -1010,7 +1077,16 @@ fn load_vulkan() -> Result<Loader> {
          Ok(None) => {}
          Err(e) => eprintln!("[render] the custom Vulkan driver did not load ({e}): the system's is used"),
      }
@@ -525,10 +534,10 @@ index 69bf4f1..eb462d9 100644
      /// it. Light cast on the ground that wraps around is the later frame's.
      #[test]
 diff --git a/crates/render/src/lib.rs b/crates/render/src/lib.rs
-index 0337e1c..aa98638 100644
+index 0337e1c..b7968eb 100644
 --- a/crates/render/src/lib.rs
 +++ b/crates/render/src/lib.rs
-@@ -51,7 +51,18 @@ pub use watch::drawing_now;
+@@ -51,7 +51,20 @@ pub use watch::drawing_now;
  mod window;
  
  pub use renderer::{Dump, PathTracing, Settings, shoot};
@@ -536,6 +545,8 @@ index 0337e1c..aa98638 100644
 +pub use sb4_gx::FrameSink;
 +#[cfg(ps5)]
 +pub use gpu::learn_screen;
++#[cfg(ps5)]
++pub use sb4_xr::headset;
 +
 +/// Whether the screen has room for pictures between the game's own. On a PS5 at 59.94 Hz it shows
 +/// as many as the game makes: one drawn between two took a game frame's place, and the game waited.
@@ -622,8 +633,21 @@ index a9111f1..cf1b8fe 100644
              let average = if self.frames[f].between { &mut self.between_ms } else { &mut self.gpu_ms };
              *average = Some(average.map_or(ms as f32, |was| 0.9 * was + 0.1 * ms as f32));
              if !self.frames[f].between {
+diff --git a/crates/render/src/settings_menu.rs b/crates/render/src/settings_menu.rs
+index 5627c60..9ac8829 100644
+--- a/crates/render/src/settings_menu.rs
++++ b/crates/render/src/settings_menu.rs
+@@ -1038,6 +1038,8 @@ fn draw_screen(ctx: &egui::Context, scene: &Scene, settings: &mut Settings, scre
+     let calibrating = settings::calibrating(ctx);
+     let screen_nav = if screen.popup.is_some() || asked.is_some() || calibrating { NavInput::default() } else { nav };
+     let mode_note = match (settings.vr.enabled, *in_headset) {
++        // (A PS5 has a title of its own for the headset.)
++        _ if cfg!(ps5) => None,
+         (true, false) => Some("VR mode comes on the next time the game starts."),
+         (false, true) => Some("VR mode goes off the next time the game starts."),
+         _ => None,
 diff --git a/crates/render/src/window/mod.rs b/crates/render/src/window/mod.rs
-index cda4b6f..05cdb43 100644
+index cda4b6f..30d04c1 100644
 --- a/crates/render/src/window/mod.rs
 +++ b/crates/render/src/window/mod.rs
 @@ -935,7 +935,7 @@ impl Menu {
@@ -708,7 +732,33 @@ index cda4b6f..05cdb43 100644
                  match self.pace.keep_up(cost) {
                      Some(true) if self.pace.traced_shown.is_some() && most < 2 => {
                          eprintln!("[pace] path traced, and the screen shows one picture of a game frame: its frames are shown as they come")
-@@ -3329,6 +3344,22 @@ mod tests {
+@@ -2825,6 +2840,11 @@ fn finish_create(
+         }
+         None => new_renderer(None)?,
+     };
++    // The PS5's title for the headset has no picture on the TV but the headset's.
++    #[cfg(ps5)]
++    if options.vr.is_some() && xr.is_none() {
++        return Err("the headset could not be used: turn it on, then start the game again".into());
++    }
+     let vr = match (xr, &options.vr) {
+         (Some(xr), Some(vr_settings)) => {
+             Vr::start(xr, vr_settings.clone(), &mut renderer, options.game_files.clone(), options.hd_keys.clone(), options.settings_file.clone())
+@@ -2834,6 +2854,13 @@ fn finish_create(
+         _ => None,
+     };
+     let in_vr = vr.is_some();
++    #[cfg(ps5)]
++    if options.vr.is_some() {
++        if !in_vr {
++            return Err("the headset would not start".into());
++        }
++        renderer.set_unseen(true);
++    }
+     IN_HEADSET.store(in_vr, Ordering::Relaxed);
+     if in_vr {
+         // The game keeps its own 16:9 in the headset (native ultrawide is off), and the
+@@ -3329,6 +3356,22 @@ mod tests {
          }
      }
  
@@ -732,7 +782,7 @@ index cda4b6f..05cdb43 100644
      /// card that lowered its clock), are kept through the first game frames of the try, and are
      /// left again, with a longer wait, where they still do not fit.
 diff --git a/crates/render/src/window/sdl.rs b/crates/render/src/window/sdl.rs
-index 3af7861..fe27661 100644
+index 3af7861..6978ff4 100644
 --- a/crates/render/src/window/sdl.rs
 +++ b/crates/render/src/window/sdl.rs
 @@ -439,6 +439,10 @@ fn set_icon(window: SdlWindow) {
@@ -741,17 +791,19 @@ index 3af7861..fe27661 100644
  fn surface_of(window: SdlWindow) -> Result<NativeWindow, String> {
 +    #[cfg(ps5)]
 +    if !window.is_null() {
-+        return Ok(NativeWindow::Screen);
++        return Ok(if sb4_xr::headset() { NativeWindow::Headset } else { NativeWindow::Screen });
 +    }
      let api = api();
      let props = unsafe { (api.get_window_properties)(window) };
      let pointer = |name: &std::ffi::CStr| unsafe { (api.get_pointer_property)(props, name.as_ptr(), std::ptr::null_mut()) };
-@@ -550,6 +554,8 @@ pub fn create(options: Options) -> Result<(Display, FrameSink), String> {
+@@ -550,6 +554,10 @@ pub fn create(options: Options) -> Result<(Display, FrameSink), String> {
      let on = unsafe { (api.get_display_for_window)(window) };
      let driver = match surface {
          NativeWindow::Wayland { .. } => "Wayland",
 +        #[cfg(ps5)]
 +        NativeWindow::Screen => "the PS5's screen",
++        #[cfg(ps5)]
++        NativeWindow::Headset => "the PS5's headset",
          #[cfg(target_os = "android")]
          NativeWindow::Android { .. } => "Android",
          _ => "X11",
@@ -936,10 +988,10 @@ index 89f44df..37dde68 100644
      /// A string SDL hands out (UTF-8), as text; none for null. Only for pointers SDL itself
 diff --git a/crates/sdl/src/ps5.rs b/crates/sdl/src/ps5.rs
 new file mode 100644
-index 0000000..4d88e66
+index 0000000..c563aad
 --- /dev/null
 +++ b/crates/sdl/src/ps5.rs
-@@ -0,0 +1,764 @@
+@@ -0,0 +1,774 @@
 +//! The PlayStation 5 has no SDL. Every SDL function the program looks up by name is answered here
 +//! (see [`find`]): one screen-sized window, the controllers through scePad, sound through
 +//! sceAudioOut. What a console has no use for (a mouse, a cursor, moving a window) does nothing.
@@ -1052,6 +1104,15 @@ index 0000000..4d88e66
 +const INPUT_FOCUS: u64 = 0x200;
 +const DISPLAY: u32 = 1;
 +static WINDOW: u8 = 0;
++/// The window's size, which nobody sees, in the title for the headset.
++const UNSEEN: (u32, u32) = (1280, 720);
++static HEADSET: AtomicBool = AtomicBool::new(false);
++/// Told before the window is made: the game is played in the headset, which takes as many pictures
++/// as it wants between the game's own.
++pub fn play_in_headset() {
++    HEADSET.store(true, Ordering::Relaxed);
++    set_fast(true);
++}
 +
 +/// Handed out by pointer, never written.
 +struct Shared<T>(T);
@@ -1086,8 +1147,9 @@ index 0000000..4d88e66
 +extern "C" fn with_bool(_: *mut c_void, _: bool) -> bool { true }
 +extern "C" fn window_flags(_: *mut c_void) -> u64 { FULLSCREEN | INPUT_FOCUS }
 +unsafe extern "C" fn window_size(_: *mut c_void, w: *mut c_int, h: *mut c_int) -> bool {
++    let size = if HEADSET.load(Ordering::Relaxed) { UNSEEN } else { SCREEN };
 +    // SAFETY: the caller's two numbers.
-+    unsafe { (*w, *h) = (SCREEN.0 as c_int, SCREEN.1 as c_int) };
++    unsafe { (*w, *h) = (size.0 as c_int, size.1 as c_int) };
 +    true
 +}
 +extern "C" fn density(_: *mut c_void) -> f32 { 1.0 }
@@ -1717,20 +1779,92 @@ index 3043fb2..1fdbe99 100644
      }
  }
  
+diff --git a/crates/xr/src/lib.rs b/crates/xr/src/lib.rs
+index 7e03dd1..016aaa5 100644
+--- a/crates/xr/src/lib.rs
++++ b/crates/xr/src/lib.rs
+@@ -64,6 +64,12 @@ pub struct Vulkan {
+     pub queue_family: u32,
+ }
+ 
++/// Whether this is the PS5 title that is played in the headset.
++#[cfg(ps5)]
++pub fn headset() -> bool {
++    loader::linked_in().is_some()
++}
++
+ impl Xr {
+     /// Finds the runtime and the headset, or says why there is none: each runtime of
+     /// [`loader::candidates`] in turn, the server chosen in the settings first, until one has a
 diff --git a/crates/xr/src/loader.rs b/crates/xr/src/loader.rs
-index ce5e83e..77cf6af 100644
+index ce5e83e..aa38dfe 100644
 --- a/crates/xr/src/loader.rs
 +++ b/crates/xr/src/loader.rs
-@@ -427,6 +427,9 @@ fn open(library: &Path, name: String) -> Result<Runtime, String> {
- /// name on the library path and what a full path's library needs through its own run path.
- #[cfg(not(windows))]
- fn open(library: &Path, name: String) -> Result<Runtime, String> {
-+    if cfg!(ps5) {
-+        return Err("the PS5 build has no VR".into());
+@@ -34,8 +34,11 @@ pub(crate) struct Runtime {
+ #[cfg(windows)]
+ type Library = windows_sys::Win32::Foundation::HMODULE;
+ /// Never unloaded, as on Windows: a runtime's own threads may outlive the session.
+-#[cfg(not(windows))]
++#[cfg(not(any(windows, ps5)))]
+ type Library = std::mem::ManuallyDrop<libloading::Library>;
++/// On a PS5 the runtime (PS5XR) is linked into the program.
++#[cfg(ps5)]
++type Library = ();
+ 
+ // The library handle is only kept, never used from two threads at once.
+ unsafe impl Send for Runtime {}
+@@ -53,6 +56,12 @@ pub(crate) fn candidates(preferred: VrServer) -> Result<Vec<Candidate>, String>
+     if cfg!(target_os = "macos") {
+         return Err("VR is not available on macOS".into());
+     }
++    #[cfg(ps5)]
++    return match crate::headset() {
++        true => Ok(vec![Candidate { manifest: PathBuf::new(), who: "linked in".into() }]),
++        false => Err("this title is not the one for the headset".into()),
++    };
++    #[cfg(not(ps5))]
+     if let Some(path) = std::env::var_os("XR_RUNTIME_JSON").filter(|p| !p.is_empty()) {
+         return Ok(vec![Candidate { manifest: PathBuf::from(path), who: "XR_RUNTIME_JSON".into() }]);
+     }
+@@ -71,6 +80,10 @@ const NO_RUNTIME: &str = "no VR server runs and no runtime is set up: start WiVR
+ 
+ /// Loads the runtime a candidate names, or says why it cannot.
+ pub(crate) fn load(candidate: &Candidate) -> Result<Runtime, String> {
++    #[cfg(ps5)]
++    if let Some(get_instance_proc_addr) = linked_in() {
++        return Ok(Runtime { get_instance_proc_addr, name: "PS5XR".into(), _library: () });
 +    }
+     let manifest = &candidate.manifest;
+     let text = std::fs::read_to_string(manifest).map_err(|e| format!("read the VR runtime's manifest {}: {e}", manifest.display()))?;
+     let library = json_string(&text, "library_path").ok_or_else(|| format!("the VR runtime's manifest {} names no library", manifest.display()))?;
+@@ -423,9 +436,26 @@ fn open(library: &Path, name: String) -> Result<Runtime, String> {
+     }
+ }
+ 
++/// The runtime's `xrGetInstanceProcAddr`, in the title made for the headset (`title/headset.c` in
++/// the kit answers; in the usual title there is none).
++#[cfg(ps5)]
++pub(crate) fn linked_in() -> Option<sys::pfn::GetInstanceProcAddr> {
++    unsafe extern "C" {
++        fn title_headset() -> Option<sys::pfn::GetInstanceProcAddr>;
++    }
++    // SAFETY: a plain question; the function answered is there for the program's life.
++    unsafe { title_headset() }
++}
++
++/// [`open`] on a PS5, where nothing is loaded.
++#[cfg(ps5)]
++fn open(_: &Path, _: String) -> Result<Runtime, String> {
++    Err("no VR runtime is linked in".into())
++}
++
+ /// [`open`] on Linux: the library through the system's loader (`dlopen`), which finds a bare
+ /// name on the library path and what a full path's library needs through its own run path.
+-#[cfg(not(windows))]
++#[cfg(not(any(windows, ps5)))]
+ fn open(library: &Path, name: String) -> Result<Runtime, String> {
      let module = unsafe { libloading::Library::new(library) }.map_err(|e| format!("load the VR runtime {name} ({}): {e}", library.display()))?;
      let negotiate = unsafe { module.get::<Negotiate>(b"xrNegotiateLoaderRuntimeInterface\0") }
-         .map(|f| *f)
 diff --git a/game/Cargo.toml b/game/Cargo.toml
 index 05d82d2..a050995 100644
 --- a/game/Cargo.toml
@@ -1745,7 +1879,7 @@ index 05d82d2..a050995 100644
  default-members = ["app"]
  
 diff --git a/game/app/src/main.rs b/game/app/src/main.rs
-index d2b2e19..2cbea62 100644
+index d2b2e19..bbfdd87 100644
 --- a/game/app/src/main.rs
 +++ b/game/app/src/main.rs
 @@ -7,6 +7,8 @@ extern crate sb4_runtime;
@@ -1796,6 +1930,17 @@ index d2b2e19..2cbea62 100644
                  frame_cap: settings.graphics.framerate_cap,
                  frame_cap_custom: settings.graphics.framerate_custom,
                  hd_pack: hd_pack.as_ref().map(|(dir, _)| dir.clone()),
+@@ -1965,6 +1972,10 @@ fn main() -> ExitCode {
+             overlay: options.overlay.unwrap_or(settings.graphics.performance_overlay),
+             game_files: disc.join("files"),
+             // VR when the settings want it and a headset is there (else the monitor, as set).
++            // (On a PS5 the headset has a title of its own, and the settings are both titles'.)
++            #[cfg(ps5)]
++            vr: sb4_render::headset().then(|| settings.vr.clone()),
++            #[cfg(not(ps5))]
+             vr: settings.vr.enabled.then(|| settings.vr.clone()),
+             settings_file: Some(options.settings.clone().unwrap_or_else(sb4_settings::Settings::default_path)),
+             hd_keys: hd_pack.as_ref().map(|(_, keys)| keys.clone()),
 diff --git a/game/app/src/presence.rs b/game/app/src/presence.rs
 index 03a35ce..945ca30 100644
 --- a/game/app/src/presence.rs
@@ -1813,10 +1958,10 @@ index 03a35ce..945ca30 100644
          return;
 diff --git a/game/app/src/ps5.rs b/game/app/src/ps5.rs
 new file mode 100644
-index 0000000..c0c3a71
+index 0000000..0e63ef4
 --- /dev/null
 +++ b/game/app/src/ps5.rs
-@@ -0,0 +1,528 @@
+@@ -0,0 +1,533 @@
 +//! The game as a PlayStation 5 title: a static library whose C `main` the title's start-up code
 +//! calls. Everything the player keeps is in one folder ([`HOME`]). Built with no copy of the game
 +//! (the stand-in code), it shows a test of the picture, the sound and the controllers instead.
@@ -1919,7 +2064,12 @@ index 0000000..c0c3a71
 +        }
 +        #[cfg(feature = "updates")]
 +        updates::tidy();
-+        sb4_render::learn_screen();
++        // (Asking the driver about the screen takes it, and the headset needs it.)
++        if sb4_render::headset() {
++            sb4_sdl::ps5::play_in_headset();
++        } else {
++            sb4_render::learn_screen();
++        }
 +        super::main()
 +    };
 +    let ended = std::thread::Builder::new().name("window".into()).stack_size(STACK).spawn(run).map(|thread| thread.join());

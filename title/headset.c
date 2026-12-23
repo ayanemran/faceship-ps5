@@ -1,0 +1,62 @@
+/* The headset, in the title made for it (title.sh vrgame, built with HEADSET): PS5XR, an OpenXR
+   runtime from Ghost-VR, is linked in. Every other title says it has none. FaceShip asks here
+   (crates/xr/src/loader.rs); title/exit.c ends the headset before the title ends, as the console's
+   head tracker faults if it is still running then. */
+typedef void (*function)(void);
+#ifndef HEADSET
+function title_headset(void) { return 0; }
+void title_headset_end(void) {}
+#else
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include "ps5xr_host.h"
+
+#define LOG "/data/faceship/headset.log"
+size_t ps5xr_log_tail(char *to, size_t size);
+XrResult XRAPI_CALL xrGetInstanceProcAddr(XrInstance instance, const char *name, PFN_xrVoidFunction *found);
+
+static atomic_int asked, ending, ended;
+
+static void keep_log(void) {
+    static char text[65536];
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&lock);
+    size_t n = ps5xr_log_tail(text, sizeof text);
+    FILE *f = fopen(LOG, "w");
+    if (f) { fwrite(text, 1, n < sizeof text ? n : sizeof text, f); fclose(f); }
+    pthread_mutex_unlock(&lock);
+}
+static void *keeper(void *unused) {
+    while (!atomic_load(&ending)) { keep_log(); sleep(3); }
+    return unused;
+}
+static void set_up(void) {
+    static const ps5xr_host_config host = {.config_path = "/app0/ps5xr.ini",
+        .host_owns_dualsense = 1 /* FaceShip reads it itself */};
+    rename(LOG, "/data/faceship/headset-before.log");
+    ps5xr_set_host(&host);
+    atomic_store(&asked, 1);
+    pthread_t thread;
+    if (!pthread_create(&thread, NULL, keeper, NULL)) pthread_detach(thread);
+}
+function title_headset(void) {
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, set_up);
+    return (function)xrGetInstanceProcAddr;
+}
+
+static void *shut(void *unused) { ps5xr_host_shutdown(); atomic_store(&ended, 1); return unused; }
+/* From a thread of its own: were it to hang, the title would still end. */
+void title_headset_end(void) {
+    if (!atomic_load(&asked)) return;
+    if (!atomic_exchange(&ending, 1)) {
+        pthread_t thread;
+        if (pthread_create(&thread, NULL, shut, NULL)) shut(NULL); else pthread_detach(thread);
+    }
+    for (int i = 0; i < 500 && !atomic_load(&ended); i++) usleep(10000);
+    keep_log();
+}
+#endif

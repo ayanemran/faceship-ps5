@@ -261,3 +261,13 @@ FaceShip itself now asks at its start when a newer version is out (`updates` in 
 itself 1.2.9 and a folder there in GitHub's place: it offered 1.3.0, put it in place on X, opened it, and the game ran for 50 s with
 the usual saves. 1.3.0 then asked the real GitHub, found no such file in release 1.2.0, and the game started as ever. Not yet run: a
 whole update from GitHub itself, O (play, ask in a week), and the error screens.
+
+## The PSVR2, 2026-12-23
+
+`./title.sh vr` (PPSA96407), through PS5XR, on firmware 13.20: **it works.** The owner saw all of it: a colour to each eye,
+the squares standing still in the room with depth, and it closed by itself. 5,004 pictures in 44.6 s (112 a second, the
+headset at 120 Hz), none without tracking, the longest wait 18.5 ms. PS5XR recommends 3400x3468 an eye, its own work costs
+2.2 to 2.6 ms of the graphics card a picture, and 1,016 MB of direct memory were in use as the session began. Both Sense controllers were found.
+
+`./title.sh vrgame` (PPSA96408), FaceShip's own VR mode in its theater: built and copied, not run yet. It uses the usual title's
+folder. PS5XR's log is `/data/faceship/headset.log`.
